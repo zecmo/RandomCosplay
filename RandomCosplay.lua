@@ -122,8 +122,13 @@ local function BuildToyList()
 end
 
 --------------------------------------------------------------------
--- UI in Options panel
+-- UI in Options panel [rcContent holds all the actual UI, and gets
+-- reparented between the embedded Settings canvas (default, reached
+-- via Options > AddOns) and a standalone freefloating window (opened
+-- via /rc or /cosplay) -- same content, same state, two homes]
 --------------------------------------------------------------------
+
+local COMMON_WIDTH = SettingsPanel.Container:GetWidth()
 
 local rcOptionsPanel = CreateFrame("Frame")
 rcOptionsPanel.name = "Random Cosplay [/rc or /cosplay]"
@@ -133,10 +138,33 @@ rcOptionsPanel.OnRefresh = function() end
 local rcCategory = Settings.RegisterCanvasLayoutCategory(rcOptionsPanel, "Random Cosplay [/rc or /cosplay]")
 Settings.RegisterAddOnCategory(rcCategory)
 
+-- Standalone window, used only when opened via /rc or /cosplay --
+local rcFloatingWindow = CreateFrame("Frame", "RandomCosplayFloatingWindow", UIParent, "BasicFrameTemplateWithInset")
+rcFloatingWindow:SetSize(COMMON_WIDTH + 30, 560)
+rcFloatingWindow:SetPoint("CENTER")
+rcFloatingWindow:SetFrameStrata("HIGH")
+rcFloatingWindow:SetClampedToScreen(true)
+rcFloatingWindow:Hide()
+rcFloatingWindow.TitleText:SetText("Random Cosplay")
+rcFloatingWindow:SetMovable(true)
+rcFloatingWindow:EnableMouse(true)
+rcFloatingWindow:RegisterForDrag("LeftButton")
+rcFloatingWindow:SetScript("OnDragStart", rcFloatingWindow.StartMoving)
+rcFloatingWindow:SetScript("OnDragStop", rcFloatingWindow.StopMovingOrSizing)
+tinsert(UISpecialFrames, "RandomCosplayFloatingWindow")
+
+-- The actual UI. Lives in rcOptionsPanel by default; moves into
+-- rcFloatingWindow while that's open, and back when it closes.
+-- [OnShow/OnHide scripts for rcFloatingWindow are wired up further down,
+-- once BuildToyList/RebuildToyRows/etc. exist]
+local rcContent = CreateFrame("Frame", nil, rcOptionsPanel)
+rcContent:SetPoint("TOPLEFT")
+rcContent:SetPoint("BOTTOMRIGHT")
+
 -- Title --
-local rcTitle = CreateFrame("Frame", nil, rcOptionsPanel)
+local rcTitle = CreateFrame("Frame", nil, rcContent)
 rcTitle:SetPoint("TOPLEFT", 10, -10)
-rcTitle:SetWidth(SettingsPanel.Container:GetWidth()-35)
+rcTitle:SetWidth(COMMON_WIDTH-35)
 rcTitle:SetHeight(1)
 rcTitle.text = rcTitle:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 rcTitle.text:SetPoint("TOPLEFT", rcTitle, 0, 0)
@@ -144,22 +172,22 @@ rcTitle.text:SetText("Random Cosplay")
 rcTitle.text:SetFont("Fonts\\FRIZQT__.TTF", 18)
 
 -- Thanks --
-rcOptionsPanel.Thanks = rcOptionsPanel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-rcOptionsPanel.Thanks:SetPoint("BOTTOMRIGHT", -5, 5)
-rcOptionsPanel.Thanks:SetText("For all my collection completionists <3 \n zecmo - Runetotem")
-rcOptionsPanel.Thanks:SetFont("Fonts\\FRIZQT__.TTF", 9)
-rcOptionsPanel.Thanks:SetJustifyH("RIGHT")
+rcContent.Thanks = rcContent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+rcContent.Thanks:SetPoint("BOTTOMRIGHT", -5, 5)
+rcContent.Thanks:SetText("For all my collection completionists <3 \n zecmo - Runetotem")
+rcContent.Thanks:SetFont("Fonts\\FRIZQT__.TTF", 9)
+rcContent.Thanks:SetJustifyH("RIGHT")
 
 --------------------------------------------------------------------
 -- Tabs [Cosplays = category overview, like OPie's Ring Bindings.
 --       Toys    = the toggle-select toy grid, like OPie's Custom Rings.]
 --------------------------------------------------------------------
 
-local rcTabMacros = CreateFrame("Frame", nil, rcOptionsPanel)
+local rcTabMacros = CreateFrame("Frame", nil, rcContent)
 rcTabMacros:SetPoint("TOPLEFT", 5, -70)
 rcTabMacros:SetPoint("BOTTOMRIGHT", -5, 5)
 
-local rcTabToys = CreateFrame("Frame", nil, rcOptionsPanel)
+local rcTabToys = CreateFrame("Frame", nil, rcContent)
 rcTabToys:SetPoint("TOPLEFT", 5, -70)
 rcTabToys:SetPoint("BOTTOMRIGHT", -5, 5)
 
@@ -173,7 +201,7 @@ local function SetActiveTab(tabName)
 end
 
 for i, tabName in ipairs({"Cosplays", "Toys"}) do
-	local b = CreateFrame("Button", nil, rcOptionsPanel, "UIPanelButtonTemplate")
+	local b = CreateFrame("Button", nil, rcContent, "UIPanelButtonTemplate")
 	b:SetSize(100, 22)
 	b:SetPoint("TOPLEFT", 10 + (i-1)*104, -42)
 	b:SetText(tabName)
@@ -204,7 +232,7 @@ local rcMacroCatRows = {}
 for i, cat in ipairs(CATEGORIES) do
 	local row = CreateFrame("Frame", nil, rcMacroScrollChild)
 	row:SetPoint("TOPLEFT", 10, -(i-1)*MACRO_ROW_HEIGHT)
-	row:SetSize(SettingsPanel.Container:GetWidth()-90, MACRO_ROW_HEIGHT)
+	row:SetSize(COMMON_WIDTH-90, MACRO_ROW_HEIGHT)
 
 	row.name = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 	row.name:SetPoint("TOPLEFT", 0, 0)
@@ -312,7 +340,7 @@ end
 -- its own line, to leave more vertical room for the toy grid below]
 local rcDesc = rcTabToys:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 rcDesc:SetPoint("LEFT", rcTabButtons["Toys"], "RIGHT", 10, 0)
-rcDesc:SetPoint("RIGHT", rcOptionsPanel, "TOPRIGHT", -15, -53)
+rcDesc:SetPoint("RIGHT", rcContent, "TOPRIGHT", -15, -53)
 rcDesc:SetJustifyH("LEFT")
 rcDesc:SetText(rcConfigMode
 	and "Toggle which toys are candidates for the Selected category's list."
@@ -347,7 +375,7 @@ rcDivider:SetThickness(1.2)
 -- Scroll Frame child
 local rcScrollChild = CreateFrame("Frame")
 rcOptionsScroll:SetScrollChild(rcScrollChild)
-rcScrollChild:SetWidth(SettingsPanel.Container:GetWidth()-55)
+rcScrollChild:SetWidth(COMMON_WIDTH-55)
 rcScrollChild:SetHeight(1)
 
 --------------------------------------------------------------------
@@ -358,7 +386,7 @@ rcScrollChild:SetHeight(1)
 --------------------------------------------------------------------
 
 local COLS = 3
-local GRID_WIDTH = SettingsPanel.Container:GetWidth()-55
+local GRID_WIDTH = COMMON_WIDTH-55
 local COL_OFFSET = math.floor(GRID_WIDTH / COLS)
 local ROW_WIDTH, ROW_HEIGHT, ROW_STEP, ICON_SIZE = COL_OFFSET - 6, 42, 44, 28
 
@@ -716,6 +744,27 @@ rcOptionsPanel:SetScript("OnShow", function()
 	RebuildToyRows()
 end)
 
+-- Same idea, but for the standalone window, which also has to move
+-- rcContent into itself (and back to rcOptionsPanel when it closes) --
+rcFloatingWindow:SetScript("OnShow", function()
+	rcContent:SetParent(rcFloatingWindow)
+	rcContent:ClearAllPoints()
+	rcContent:SetPoint("TOPLEFT", 8, -30)
+	rcContent:SetPoint("BOTTOMRIGHT", -8, 8)
+	if rcOptions then
+		BuildToyList()
+		SyncNewToysIntoOptions()
+		RebuildToyRows()
+	end
+end)
+rcFloatingWindow:SetScript("OnHide", function()
+	RCOptionsOkay()
+	rcContent:SetParent(rcOptionsPanel)
+	rcContent:ClearAllPoints()
+	rcContent:SetPoint("TOPLEFT")
+	rcContent:SetPoint("BOTTOMRIGHT")
+end)
+
 --------------------------------------------------------------------
 -- Assigned methods to the UI Panel's Confirm/Okay
 --------------------------------------------------------------------
@@ -878,6 +927,10 @@ end)
 SLASH_RandomCosplay1 = "/rc"
 SLASH_RandomCosplay2 = "/cosplay"
 function SlashCmdList.RandomCosplay(msg, editbox)
-	Settings.OpenToCategory(rcCategory:GetID())
-	SetActiveTab("Cosplays")
+	if rcFloatingWindow:IsShown() then
+		rcFloatingWindow:Hide()
+	else
+		SetActiveTab("Cosplays")
+		rcFloatingWindow:Show()
+	end
 end
