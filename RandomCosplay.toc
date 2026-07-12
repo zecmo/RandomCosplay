@@ -1,0 +1,13 @@
+## Interface: 120007
+## Title: Random Cosplay
+## Author: zecmo
+## Version: 1.0.0
+## Notes: Uses a random toy from your collection via an automatically created macro.
+## Notes: |cff58C6FAUses a random toy from your collection via an automatically created macro.|r|n|cffbbbbbbBy zecmo|r|n|n|cffFFC700Slash command: /rc or /cosplay|r
+## Category: Toys
+## SavedVariables: rcOptions, rcSettings
+
+## X-Localizations: enUS, enGB
+## X-CompatibleLocales: enUS, enGB
+
+RandomCosplay.lua

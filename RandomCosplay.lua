@@ -1,0 +1,783 @@
+local addon = ...
+
+local rcDebug = false
+
+--------------------------------------------------------------------
+-- Macro Categories
+--   Each one gets its own toy pool and its own auto-updating macro,
+--   named after the category itself.
+--------------------------------------------------------------------
+
+local CATEGORIES = {"Full", "Semi", "Fragile", "Accessory", "External", "All"}
+
+-- Fill these in with whatever blurb you want shown next to each
+-- category's name on the Cosplays tab --
+local CATEGORY_DESCRIPTIONS = {
+	Full = "",
+	Semi = "",
+	Fragile = "",
+	Accessory = "",
+	External = "",
+	All = "",
+}
+
+--------------------------------------------------------------------
+-- Toys can only be used through a button click, so we create one
+-- invisible secure button per category for that category's macro to click.
+--------------------------------------------------------------------
+
+local rcCatButtons = {}
+for _, cat in ipairs(CATEGORIES) do
+	local btn = CreateFrame("Button", "rcButton" .. cat, nil, "SecureActionButtonTemplate")
+	btn:RegisterForClicks("LeftButtonDown", "LeftButtonUp")
+	btn:SetAttribute("type", "toy")
+	rcCatButtons[cat] = btn
+end
+
+--------------------------------------------------------------------
+-- Toy List [built from the player's collection, not hardcoded]
+--   rcToys    : sorted array of {id, name, icon, spellId, owned}
+--   rcToysByID: id -> same table, for quick lookup
+--------------------------------------------------------------------
+
+local rcToys, rcToysByID = {}, {}
+
+-- GetNumToys/GetToyFromIndex read through the account's saved Collection
+-- Journal filters (collected-only, source, expansion, search text) -- not
+-- a true unfiltered list. We force every filter open, read the list, then
+-- put the player's real filter settings back the way we found them.
+local rcToyFilterString = ""
+hooksecurefunc(C_ToyBox, "SetFilterString", function(s) rcToyFilterString = s or "" end)
+
+local function BuildToyList()
+	wipe(rcToys)
+	wipe(rcToysByID)
+
+	local tx = C_ToyBox
+	local savedFilterString = rcToyFilterString
+	local savedCollected, savedUncollected = tx.GetCollectedShown(), tx.GetUncollectedShown()
+	local savedSources, savedExpansions = {}, {}
+	for i = 1, C_PetJournal.GetNumPetSources() do
+		savedSources[i] = tx.IsSourceTypeFilterChecked(i)
+	end
+	for i = 1, GetNumExpansions() do
+		savedExpansions[i] = tx.IsExpansionTypeFilterChecked(i)
+	end
+
+	tx.SetFilterString("")
+	tx.SetCollectedShown(true)
+	tx.SetUncollectedShown(rcSettings.showAllToys == true)
+	tx.SetAllSourceTypeFilters(true)
+	tx.SetAllExpansionTypeFilters(true)
+	tx.ForceToyRefilter()
+
+	for i = 1, tx.GetNumFilteredToys() do
+		local id = tx.GetToyFromIndex(i)
+		if id and id > 0 then
+			local owned = PlayerHasToy(id)
+			if owned or rcSettings.showAllToys then
+				local _, name, icon = tx.GetToyInfo(id)
+				if name then
+					local _, spellId = C_Item.GetItemSpell(id)
+					local data = {id = id, name = name, icon = icon, spellId = spellId, owned = owned}
+					table.insert(rcToys, data)
+					rcToysByID[id] = data
+				end
+			end
+		end
+	end
+
+	tx.SetFilterString(savedFilterString)
+	tx.SetCollectedShown(savedCollected)
+	tx.SetUncollectedShown(savedUncollected)
+	for i = 1, C_PetJournal.GetNumPetSources() do
+		tx.SetSourceTypeFilter(i, savedSources[i])
+	end
+	for i = 1, GetNumExpansions() do
+		tx.SetExpansionTypeFilter(i, savedExpansions[i])
+	end
+	tx.ForceToyRefilter()
+
+	table.sort(rcToys, function(a, b)
+		if a.owned ~= b.owned then return a.owned end
+		return a.name < b.name
+	end)
+end
+
+--------------------------------------------------------------------
+-- UI in Options panel
+--------------------------------------------------------------------
+
+local rcOptionsPanel = CreateFrame("Frame")
+rcOptionsPanel.name = "Random Cosplay [/rc or /cosplay]"
+rcOptionsPanel.OnCommit = function() RCOptionsOkay(); end
+rcOptionsPanel.OnDefault = function() end
+rcOptionsPanel.OnRefresh = function() end
+local rcCategory = Settings.RegisterCanvasLayoutCategory(rcOptionsPanel, "Random Cosplay [/rc or /cosplay]")
+Settings.RegisterAddOnCategory(rcCategory)
+
+-- Title --
+local rcTitle = CreateFrame("Frame", nil, rcOptionsPanel)
+rcTitle:SetPoint("TOPLEFT", 10, -10)
+rcTitle:SetWidth(SettingsPanel.Container:GetWidth()-35)
+rcTitle:SetHeight(1)
+rcTitle.text = rcTitle:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+rcTitle.text:SetPoint("TOPLEFT", rcTitle, 0, 0)
+rcTitle.text:SetText("Random Cosplay")
+rcTitle.text:SetFont("Fonts\\FRIZQT__.TTF", 18)
+
+-- Thanks --
+rcOptionsPanel.Thanks = rcOptionsPanel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+rcOptionsPanel.Thanks:SetPoint("BOTTOMRIGHT", -5, 5)
+rcOptionsPanel.Thanks:SetText("For all my collection completionists <3 \n zecmo - Runetotem")
+rcOptionsPanel.Thanks:SetFont("Fonts\\FRIZQT__.TTF", 9)
+rcOptionsPanel.Thanks:SetJustifyH("RIGHT")
+
+--------------------------------------------------------------------
+-- Tabs [Cosplays = category overview, like OPie's Ring Bindings.
+--       Toys    = the toggle-select toy grid, like OPie's Custom Rings.]
+--------------------------------------------------------------------
+
+local rcTabMacros = CreateFrame("Frame", nil, rcOptionsPanel)
+rcTabMacros:SetPoint("TOPLEFT", 5, -70)
+rcTabMacros:SetPoint("BOTTOMRIGHT", -5, 5)
+
+local rcTabToys = CreateFrame("Frame", nil, rcOptionsPanel)
+rcTabToys:SetPoint("TOPLEFT", 5, -70)
+rcTabToys:SetPoint("BOTTOMRIGHT", -5, 5)
+
+local rcTabButtons = {}
+local function SetActiveTab(tabName)
+	rcTabMacros:SetShown(tabName == "Cosplays")
+	rcTabToys:SetShown(tabName == "Toys")
+	for name, b in pairs(rcTabButtons) do
+		if name == tabName then b:LockHighlight() else b:UnlockHighlight() end
+	end
+end
+
+for i, tabName in ipairs({"Cosplays", "Toys"}) do
+	local b = CreateFrame("Button", nil, rcOptionsPanel, "UIPanelButtonTemplate")
+	b:SetSize(100, 22)
+	b:SetPoint("TOPLEFT", 10 + (i-1)*104, -42)
+	b:SetText(tabName)
+	b:SetScript("OnClick", function() SetActiveTab(tabName) end)
+	rcTabButtons[tabName] = b
+end
+SetActiveTab("Cosplays")
+
+--------------------------------------------------------------------
+-- Tab: Cosplays [one row per category: name, enabled toy count, and
+-- a toggle for whether this addon should keep maintaining that macro]
+--------------------------------------------------------------------
+
+local rcMacroTabDesc = rcTabMacros:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+rcMacroTabDesc:SetPoint("TOPLEFT", 15, -5)
+rcMacroTabDesc:SetText("Each category below maintains its own randomly-rotating macro of the same name.")
+rcMacroTabDesc:SetFont("Fonts\\FRIZQT__.TTF", 13)
+
+-- Category rows are few enough (and now compact enough) to just fit
+-- directly in the tab, no scrollbar needed --
+local rcMacroScrollChild = CreateFrame("Frame", nil, rcTabMacros)
+rcMacroScrollChild:SetPoint("TOPLEFT", 5, -30)
+rcMacroScrollChild:SetPoint("TOPRIGHT", -5, -30)
+rcMacroScrollChild:SetHeight(1)
+
+local MACRO_ROW_HEIGHT = 46
+local rcMacroCatRows = {}
+for i, cat in ipairs(CATEGORIES) do
+	local row = CreateFrame("Frame", nil, rcMacroScrollChild)
+	row:SetPoint("TOPLEFT", 10, -(i-1)*MACRO_ROW_HEIGHT)
+	row:SetSize(SettingsPanel.Container:GetWidth()-90, MACRO_ROW_HEIGHT)
+
+	row.name = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	row.name:SetPoint("TOPLEFT", 0, 0)
+	row.name:SetFont("Fonts\\FRIZQT__.TTF", 15)
+	row.name:SetText(cat)
+
+	-- Free-text blurb, filled in via CATEGORY_DESCRIPTIONS above --
+	row.desc = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	row.desc:SetPoint("LEFT", row.name, "RIGHT", 15, 0)
+	row.desc:SetPoint("RIGHT", row, "RIGHT", -160, 0)
+	row.desc:SetJustifyH("LEFT")
+	row.desc:SetText(CATEGORY_DESCRIPTIONS[cat] or "")
+
+	-- Checkbox stays on the right, but its label reads leftward off the
+	-- checkbox (instead of rightward off it) so it can't run off-panel --
+	row.enable = CreateFrame("CheckButton", nil, row, "UICheckButtonTemplate")
+	row.enable:SetPoint("TOPRIGHT", 0, 3)
+	row.enable:SetSize(22, 22)
+	row.enable.Text:ClearAllPoints()
+	row.enable.Text:SetPoint("RIGHT", row.enable, "LEFT", -4, 0)
+	row.enable.Text:SetJustifyH("RIGHT")
+	row.enable.Text:SetText("\"" .. cat .. "\" macro")
+	row.enable.Text:SetTextColor(1, 1, 1, 1)
+	row.enable.Text:SetFont("Fonts\\FRIZQT__.TTF", 12)
+	row.enable:SetScript("OnClick", function(self)
+		local enabled = self:GetChecked() and true or false
+		rcSettings.categoryEnabled[cat] = enabled
+		if not enabled then
+			DeleteCategoryMacro(cat)
+		end
+	end)
+
+	row.count = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	row.count:SetPoint("TOPLEFT", 0, -18)
+	row.count:SetText("0 toy(s) enabled")
+
+	local divider = row:CreateTexture(nil, "BACKGROUND")
+	divider:SetColorTexture(0.25, 0.25, 0.25, 1)
+	divider:SetHeight(1)
+	divider:SetPoint("TOPLEFT", row.count, "BOTTOMLEFT", 0, -6)
+	divider:SetPoint("RIGHT", row, "RIGHT", 0, 0)
+
+	rcMacroCatRows[cat] = row
+end
+rcMacroScrollChild:SetHeight(#CATEGORIES * MACRO_ROW_HEIGHT)
+
+function RefreshMacroTabCounts()
+	local counts = {}
+	for _, cat in ipairs(CATEGORIES) do counts[cat] = 0 end
+	for i = 1, #rcToys do
+		local data = rcToys[i]
+		local opt = data.owned and rcOptions[data.id]
+		if opt then
+			for _, cat in ipairs(CATEGORIES) do
+				if opt[cat] then counts[cat] = counts[cat] + 1 end
+			end
+		end
+	end
+	for _, cat in ipairs(CATEGORIES) do
+		local n = counts[cat]
+		local text
+		if n == 0 then
+			text = "No toys"
+		elseif n == 1 then
+			text = "1 toy"
+		else
+			text = n .. " toys"
+		end
+		rcMacroCatRows[cat].count:SetText(text)
+	end
+end
+
+--------------------------------------------------------------------
+-- Removes a category's macro entirely once its "Maintain macro"
+-- toggle is switched off, rather than leaving it orphaned/stale.
+--------------------------------------------------------------------
+function DeleteCategoryMacro(cat)
+	if InCombatLockdown() then return end
+	local macroIndex = GetMacroIndexByName(cat)
+	if macroIndex > 0 then
+		DeleteMacro(macroIndex)
+	end
+end
+
+--------------------------------------------------------------------
+-- Tab: Toys [pick a category first, like OPie's Custom Rings ring
+-- list, then toggle which toys belong to that category's pool]
+--------------------------------------------------------------------
+
+local rcCurrentCategory = CATEGORIES[1]
+
+local rcCategoryButtons = {}
+for i, cat in ipairs(CATEGORIES) do
+	local b = CreateFrame("Button", nil, rcTabToys, "UIPanelButtonTemplate")
+	b:SetSize(76, 22)
+	b:SetPoint("TOPLEFT", 5 + (i-1)*80, -2)
+	b:SetText(cat)
+	rcCategoryButtons[cat] = b
+end
+
+-- Description [fixed text, placed beside the category buttons instead of
+-- its own line, to leave more vertical room for the toy grid below]
+local rcDesc = rcTabToys:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+rcDesc:SetPoint("LEFT", rcTabButtons["Toys"], "RIGHT", 10, 0)
+rcDesc:SetPoint("RIGHT", rcOptionsPanel, "TOPRIGHT", -15, -53)
+rcDesc:SetJustifyH("LEFT")
+rcDesc:SetText("Toggle which toys belong to the Selected pool.")
+rcDesc:SetFont("Fonts\\FRIZQT__.TTF", 13)
+
+-- Search box
+local rcSearchBox = CreateFrame("EditBox", nil, rcTabToys, "SearchBoxTemplate")
+rcSearchBox:SetPoint("TOPLEFT", 15, -28)
+rcSearchBox:SetSize(200, 20)
+
+-- Show-all-toys setting [wired up below, once BuildToyList/RebuildToyRows exist]
+local rcShowAllToysCheck = CreateFrame("CheckButton", nil, rcTabToys, "UICheckButtonTemplate")
+rcShowAllToysCheck:SetPoint("LEFT", rcSearchBox, "RIGHT", 20, 0)
+rcShowAllToysCheck:SetSize(25, 25)
+rcShowAllToysCheck.Text:SetText("  Include uncollected toys")
+rcShowAllToysCheck.Text:SetTextColor(1, 1, 1, 1)
+rcShowAllToysCheck.Text:SetFont("Fonts\\FRIZQT__.TTF", 12)
+
+-- Scroll Frame
+local rcOptionsScroll = CreateFrame("ScrollFrame", nil, rcTabToys, "UIPanelScrollFrameTemplate")
+rcOptionsScroll:SetPoint("TOPLEFT", 0, -58)
+rcOptionsScroll:SetPoint("BOTTOMRIGHT", -20, 50)
+
+-- Divider
+local rcDivider = rcOptionsScroll:CreateLine()
+rcDivider:SetStartPoint("BOTTOMLEFT", 20, -10)
+rcDivider:SetEndPoint("BOTTOMRIGHT", 0, -10)
+rcDivider:SetColorTexture(0.25, 0.25, 0.25, 1)
+rcDivider:SetThickness(1.2)
+
+-- Scroll Frame child
+local rcScrollChild = CreateFrame("Frame")
+rcOptionsScroll:SetScrollChild(rcScrollChild)
+rcScrollChild:SetWidth(SettingsPanel.Container:GetWidth()-55)
+rcScrollChild:SetHeight(1)
+
+--------------------------------------------------------------------
+-- Toy row buttons [visual copied from OPie's Custom Ring "Toys" slice
+-- picker: quickslot-bordered icon + name + tooltip, in a 2-column grid],
+-- but click behaves as an on/off toggle rather than "add to ring", and
+-- toggles membership in whichever category is currently selected above.
+--------------------------------------------------------------------
+
+local COLS = 3
+local GRID_WIDTH = SettingsPanel.Container:GetWidth()-55
+local COL_OFFSET = math.floor(GRID_WIDTH / COLS)
+local ROW_WIDTH, ROW_HEIGHT, ROW_STEP, ICON_SIZE = COL_OFFSET - 6, 36, 38, 28
+
+local function PlayCheckboxSound(self)
+	PlaySound(SOUNDKIT[self:GetChecked() and "IG_MAINMENU_OPTION_CHECKBOX_ON" or "IG_MAINMENU_OPTION_CHECKBOX_OFF"])
+end
+
+local function CreateToyButtonShell(parent)
+	local f = CreateFrame("CheckButton", nil, parent)
+	f:SetSize(ROW_WIDTH, ROW_HEIGHT)
+
+	-- Subtle cell background so each toy reads as a contained card
+	-- instead of floating in empty space --
+	f.cellBg = f:CreateTexture(nil, "BACKGROUND", nil, -2)
+	f.cellBg:SetAllPoints(f)
+	f.cellBg:SetColorTexture(1, 1, 1, 0.06)
+
+	-- Thin border, same grey tone as the dividers used elsewhere in this UI --
+	local borderColor = {0.3, 0.3, 0.3, 1}
+	local borderTop = f:CreateTexture(nil, "BORDER")
+	borderTop:SetColorTexture(unpack(borderColor))
+	borderTop:SetPoint("TOPLEFT", 0, 0)
+	borderTop:SetPoint("TOPRIGHT", 0, 0)
+	borderTop:SetHeight(1)
+	local borderBottom = f:CreateTexture(nil, "BORDER")
+	borderBottom:SetColorTexture(unpack(borderColor))
+	borderBottom:SetPoint("BOTTOMLEFT", 0, 0)
+	borderBottom:SetPoint("BOTTOMRIGHT", 0, 0)
+	borderBottom:SetHeight(1)
+	local borderLeft = f:CreateTexture(nil, "BORDER")
+	borderLeft:SetColorTexture(unpack(borderColor))
+	borderLeft:SetPoint("TOPLEFT", 0, 0)
+	borderLeft:SetPoint("BOTTOMLEFT", 0, 0)
+	borderLeft:SetWidth(1)
+	local borderRight = f:CreateTexture(nil, "BORDER")
+	borderRight:SetColorTexture(unpack(borderColor))
+	borderRight:SetPoint("TOPRIGHT", 0, 0)
+	borderRight:SetPoint("BOTTOMRIGHT", 0, 0)
+	borderRight:SetWidth(1)
+
+	f.icon = f:CreateTexture(nil, "ARTWORK")
+	f.icon:SetSize(ICON_SIZE, ICON_SIZE)
+	f.icon:SetPoint("LEFT", 1, 0)
+
+	-- Quickslot-style border, same textures OPie uses for its action icons --
+	local bg = f:CreateTexture(nil, "BACKGROUND", nil, -1)
+	bg:SetTexture("Interface/Buttons/UI-EmptySlot-Disabled")
+	bg:SetPoint("CENTER", f.icon, "CENTER")
+	bg:SetSize(1.5*ICON_SIZE, 1.5*ICON_SIZE)
+	local edge = f:CreateTexture(nil, "OVERLAY", nil, -1)
+	edge:SetTexture("Interface/Buttons/UI-Quickslot2")
+	edge:SetSize(1.625*ICON_SIZE, 1.625*ICON_SIZE)
+	edge:SetPoint("CENTER", f.icon, "CENTER", 0.25, -0.25)
+	local mask = f:CreateMaskTexture()
+	mask:SetTexture("Interface/FrameGeneral/UIFrameIconMask")
+	mask:SetAllPoints(f.icon)
+	f.icon:AddMaskTexture(mask)
+
+	f:SetHighlightTexture("Interface/Buttons/ButtonHilight-Square")
+	f:GetHighlightTexture():SetBlendMode("ADD")
+	f:GetHighlightTexture():SetAllPoints(f.icon)
+	f:SetCheckedTexture("Interface/Buttons/CheckButtonHilight")
+	f:GetCheckedTexture():SetBlendMode("ADD")
+	f:GetCheckedTexture():SetAllPoints(f.icon)
+
+	-- Full width of the column, vertically centered against the icon, and
+	-- allowed to wrap to a second line instead of being truncated --
+	f.name = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	f.name:SetHeight(ROW_HEIGHT - 4)
+	f.name:SetJustifyV("MIDDLE")
+	f.name:SetNonSpaceWrap(true)
+	f.name:SetPoint("LEFT", f.icon, "RIGHT", 4, 0)
+	f.name:SetPoint("RIGHT", -2, 0)
+	f.name:SetJustifyH("LEFT")
+
+	f:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetToyByItemID(self.toyID)
+		GameTooltip:Show()
+	end)
+	f:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	f:SetScript("OnClick", function(self)
+		if not self.owned then
+			-- Uncollected toys can't be toggled into a pool --
+			self:SetChecked(false)
+			return
+		end
+		PlayCheckboxSound(self)
+		local opt = rcOptions[self.toyID]
+		if not opt then
+			opt = {}
+			rcOptions[self.toyID] = opt
+		end
+		opt[rcCurrentCategory] = self:GetChecked() and true or false
+		RefreshMacroTabCounts()
+	end)
+
+	return f
+end
+
+-- Reuse row frames across rescans instead of recreating them --
+local rcToyButtons = {}
+local function GetOrCreateToyButton(i)
+	if not rcToyButtons[i] then
+		rcToyButtons[i] = CreateToyButtonShell(rcScrollChild)
+	end
+	return rcToyButtons[i]
+end
+
+--------------------------------------------------------------------
+-- Positions only the rows matching the current search text, in order,
+-- and hides the rest. Select All / Deselect All still act on every toy.
+--------------------------------------------------------------------
+function ReflowToyGrid()
+	local query = rcSearchBox:GetText():lower()
+	local shown = 0
+	for i = 1, #rcToys do
+		local row = rcToyButtons[i]
+		if query == "" or rcToys[i].name:lower():find(query, 1, true) then
+			shown = shown + 1
+			local col = (shown - 1) % COLS
+			local r = math.floor((shown - 1) / COLS)
+			row:ClearAllPoints()
+			row:SetPoint("TOPLEFT", 2 + col * COL_OFFSET, -(r * ROW_STEP))
+			row:Show()
+		else
+			row:Hide()
+		end
+	end
+	rcScrollChild:SetHeight(math.max(1, math.ceil(shown / COLS) * ROW_STEP))
+end
+rcSearchBox:SetScript("OnTextChanged", function(self)
+	SearchBoxTemplate_OnTextChanged(self)
+	ReflowToyGrid()
+end)
+
+--------------------------------------------------------------------
+-- Binds current rcToys/rcOptions data (for rcCurrentCategory) onto
+-- the (reused) row frames
+--------------------------------------------------------------------
+local function RebuildToyRows()
+	for i = 1, #rcToys do
+		local data = rcToys[i]
+		local f = GetOrCreateToyButton(i)
+		f.toyID = data.id
+		f.owned = data.owned
+		f.icon:SetTexture(data.icon)
+		f.icon:SetDesaturated(not data.owned)
+		f.name:SetText(data.name)
+		f.name:SetTextColor(data.owned and 1 or 0.5, data.owned and 1 or 0.5, data.owned and 1 or 0.5)
+		local opt = rcOptions[data.id]
+		f:SetChecked(data.owned and opt and opt[rcCurrentCategory] and true or false)
+	end
+	for i = #rcToys + 1, #rcToyButtons do
+		rcToyButtons[i]:Hide()
+	end
+	ReflowToyGrid()
+	RefreshMacroTabCounts()
+end
+
+for _, cat in ipairs(CATEGORIES) do
+	rcCategoryButtons[cat]:SetScript("OnClick", function(self)
+		rcCurrentCategory = cat
+		for c, b in pairs(rcCategoryButtons) do
+			if c == cat then b:LockHighlight() else b:UnlockHighlight() end
+		end
+		RebuildToyRows()
+	end)
+end
+rcCategoryButtons[rcCurrentCategory]:LockHighlight()
+
+local function SyncNewToysIntoOptions()
+	for i = 1, #rcToys do
+		local id = rcToys[i].id
+		local opt = rcOptions[id]
+		if type(opt) == "boolean" then
+			-- migrate from the old single-pool format
+			local converted = {}
+			for _, cat in ipairs(CATEGORIES) do converted[cat] = opt end
+			opt = converted
+			rcOptions[id] = opt
+		elseif type(opt) ~= "table" then
+			opt = {}
+			rcOptions[id] = opt
+		end
+		for _, cat in ipairs(CATEGORIES) do
+			if opt[cat] == nil then
+				opt[cat] = true
+			end
+		end
+	end
+end
+
+rcShowAllToysCheck:SetScript("OnClick", function(self)
+	rcSettings.showAllToys = self:GetChecked() and true or false
+	BuildToyList()
+	SyncNewToysIntoOptions()
+	RebuildToyRows()
+end)
+
+-- Select All button --
+local rcSelectAll = CreateFrame("Button", nil, rcTabToys, "UIPanelButtonTemplate")
+rcSelectAll:SetPoint("BOTTOMLEFT", 15, 5)
+rcSelectAll:SetSize(100, 25)
+rcSelectAll:SetText("Select all")
+rcSelectAll:SetScript("OnClick", function(self)
+	for i = 1, #rcToys do
+		if rcToys[i].owned then
+			rcToyButtons[i]:SetChecked(true)
+			local opt = rcOptions[rcToys[i].id]
+			if not opt then
+				opt = {}
+				rcOptions[rcToys[i].id] = opt
+			end
+			opt[rcCurrentCategory] = true
+		end
+	end
+	RefreshMacroTabCounts()
+end)
+
+-- Deselect All button --
+local rcDeselectAll = CreateFrame("Button", nil, rcTabToys, "UIPanelButtonTemplate")
+rcDeselectAll:SetPoint("BOTTOMLEFT", 130, 5)
+rcDeselectAll:SetSize(100, 25)
+rcDeselectAll:SetText("Deselect all")
+rcDeselectAll:SetScript("OnClick", function(self)
+	for i = 1, #rcToys do
+		rcToyButtons[i]:SetChecked(false)
+		local opt = rcOptions[rcToys[i].id]
+		if not opt then
+			opt = {}
+			rcOptions[rcToys[i].id] = opt
+		end
+		opt[rcCurrentCategory] = false
+	end
+	RefreshMacroTabCounts()
+end)
+
+--------------------------------------------------------------------
+-- Init/Awake AddonLoaded Msg Handling & Loading
+--------------------------------------------------------------------
+local rcListener = CreateFrame("Frame")
+rcListener:RegisterEvent("ADDON_LOADED")
+rcListener:RegisterEvent("NEW_TOY_ADDED")
+rcListener:SetScript("OnEvent", function(self, event, arg1)
+	if event == "ADDON_LOADED" and arg1 == addon then
+		rcOptions = rcOptions or {}
+		rcSettings = rcSettings or {}
+		rcSettings.categoryEnabled = rcSettings.categoryEnabled or {}
+		for _, cat in ipairs(CATEGORIES) do
+			if rcSettings.categoryEnabled[cat] == nil then
+				rcSettings.categoryEnabled[cat] = true
+			end
+			rcMacroCatRows[cat].enable:SetChecked(rcSettings.categoryEnabled[cat])
+		end
+		rcShowAllToysCheck:SetChecked(rcSettings.showAllToys == true)
+		BuildToyList()
+		SyncNewToysIntoOptions()
+		RebuildToyRows()
+		self:UnregisterEvent("ADDON_LOADED")
+	elseif event == "NEW_TOY_ADDED" and rcOptions then
+		BuildToyList()
+		SyncNewToysIntoOptions()
+		RebuildToyRows()
+	end
+end)
+
+--------------------------------------------------------------------
+-- Toy collection data isn't always fully populated by the time
+-- ADDON_LOADED fires, so a rescan on ADDON_LOADED alone can render an
+-- empty/stale list on first open. Rescanning every time the panel is
+-- actually shown guarantees it reflects current data.
+--------------------------------------------------------------------
+rcOptionsPanel:SetScript("OnShow", function()
+	if not rcOptions then return end
+	BuildToyList()
+	SyncNewToysIntoOptions()
+	RebuildToyRows()
+end)
+
+--------------------------------------------------------------------
+-- Assigned methods to the UI Panel's Confirm/Okay
+--------------------------------------------------------------------
+function RCOptionsOkay()
+	for _, cat in ipairs(CATEGORIES) do
+		if rcSettings.categoryEnabled[cat] then
+			RefreshCategoryPool(cat)
+			SelectRandomCosplayToy(cat)
+		end
+	end
+end
+
+--------------------------------------------------------------------
+-- Per-category rotation state
+--------------------------------------------------------------------
+local rcCatList, rcCatSrc, rcCatPrevToy, rcCatCurrentToy = {}, {}, {}, {}
+for _, cat in ipairs(CATEGORIES) do
+	rcCatList[cat] = {}
+	rcCatPrevToy[cat] = -1
+end
+
+--------------------------------------------------------------------
+-- Generate the list of valid, enabled toys for one category
+--------------------------------------------------------------------
+function RefreshCategoryPool(cat)
+	rcCatList[cat] = {}
+	for i = 1, #rcToys do
+		local data = rcToys[i]
+		local opt = rcOptions[data.id]
+		if opt and opt[cat] and PlayerHasToy(data.id) then
+			table.insert(rcCatList[cat], data.id)
+		end
+	end
+
+	if #rcCatList[cat] == 0 then
+		print("|cffFF0000RandomCosplay [" .. cat .. "]: No valid toy chosen -|r You cry...")
+		rcCatSrc[cat] = "\n/cry"
+	else
+		rcCatSrc[cat] = "\n/click rcButton" .. cat .. " 1\n/click rcButton" .. cat .. " LeftButton 1"
+	end
+end
+
+--------------------------------------------------------------------
+-- Gets random index without allowing the same toy twice in a row
+--------------------------------------------------------------------
+function GetRandomIndexForCategory(cat, size)
+	local list = rcCatList[cat]
+	if size > 1 then
+		local rando = math.random(1, size)
+		if list[rando] == rcCatPrevToy[cat] then
+			rando = (rando == 1) and size or (rando - 1)
+		end
+		rcCatPrevToy[cat] = list[rando]
+		return rando
+	end
+
+	if size == 1 then
+		rcCatPrevToy[cat] = list[1]
+		return 1
+	end
+
+	return 0
+end
+
+--------------------------------------------------------------------
+-- Set random toy for a category without repeating from a diminishing pool
+--------------------------------------------------------------------
+function SelectRandomCosplayToy(cat)
+	if #rcCatList[cat] == 0 then
+		RefreshCategoryPool(cat)
+	end
+
+	if #rcCatList[cat] == 0 then
+		rcCatCurrentToy[cat] = nil
+		UpdateCategoryMacro(cat, "Hearthstone", 134414)
+		return
+	end
+
+	local rnd = GetRandomIndexForCategory(cat, #rcCatList[cat])
+	local toyID = rcCatList[cat][rnd]
+	local data = rcToysByID[toyID]
+
+	rcCatCurrentToy[cat] = data
+	rcCatButtons[cat]:SetAttribute("toy", toyID)
+	UpdateCategoryMacro(cat, data.name, data.icon)
+
+	table.remove(rcCatList[cat], rnd)
+
+	if rcDebug then
+		print("=== [" .. cat .. "] Selected: " .. data.name)
+	end
+end
+
+--------------------------------------------------------------------
+-- Update/Create a category's macro [macro name == category name]
+--------------------------------------------------------------------
+function UpdateCategoryMacro(cat, name, icon)
+	if InCombatLockdown() then return end
+	local body = "#showtooltip " .. name .. rcCatSrc[cat]
+	local macroIndex = GetMacroIndexByName(cat)
+	if macroIndex > 0 then
+		EditMacro(macroIndex, cat, icon, body)
+	else
+		CreateMacro(cat, icon, body, nil)
+	end
+end
+
+--------------------------------------------------------------------
+-- A little wait avoids clobbering the macro mid-cast on failure.
+--------------------------------------------------------------------
+function WaitThenSetRandomCosplay(cat)
+	C_Timer.After(1, function()
+		local ticker
+		ticker = C_Timer.NewTicker(1, function()
+			SelectRandomCosplayToy(cat)
+			ticker:Cancel()
+		end)
+	end)
+end
+
+--------------------------------------------------------------------
+-- WoW client events we want to know about, once per category
+--------------------------------------------------------------------
+local rcActionListener = CreateFrame("Frame")
+rcActionListener:RegisterEvent("PLAYER_ENTERING_WORLD")
+rcActionListener:RegisterEvent("UNIT_SPELLCAST_STOP")
+rcActionListener:RegisterEvent("UNIT_SPELLCAST_FAILED")
+rcActionListener:SetScript("OnEvent", function(self, event, arg1, arg2, arg3)
+	if InCombatLockdown() then return end
+
+	if event == "PLAYER_ENTERING_WORLD" then
+		for _, cat in ipairs(CATEGORIES) do
+			if rcSettings.categoryEnabled[cat] then
+				RefreshCategoryPool(cat)
+				SelectRandomCosplayToy(cat)
+			end
+		end
+		self:UnregisterEvent("PLAYER_ENTERING_WORLD")
+	elseif event == "UNIT_SPELLCAST_STOP" and arg1 == "player" then
+		for _, cat in ipairs(CATEGORIES) do
+			local cur = rcCatCurrentToy[cat]
+			if cur and cur.spellId == arg3 then
+				SelectRandomCosplayToy(cat)
+			end
+		end
+	elseif event == "UNIT_SPELLCAST_FAILED" and arg1 == "player" then
+		for _, cat in ipairs(CATEGORIES) do
+			local cur = rcCatCurrentToy[cat]
+			if cur and cur.spellId == arg3 then
+				WaitThenSetRandomCosplay(cat)
+			end
+		end
+	end
+end)
+
+--------------------------------------------------------------------
+-- Create slash commands
+--------------------------------------------------------------------
+SLASH_RandomCosplay1 = "/rc"
+SLASH_RandomCosplay2 = "/cosplay"
+function SlashCmdList.RandomCosplay(msg, editbox)
+	Settings.OpenToCategory(rcCategory:GetID())
+	SetActiveTab("Cosplays")
+end
