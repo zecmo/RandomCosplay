@@ -15,17 +15,18 @@ local rcConfigMode = true
 --   named after the category itself.
 --------------------------------------------------------------------
 
-local CATEGORIES = {"Full", "Semi", "Fragile", "Accessory", "External", "All"}
+local CATEGORIES = {"Full", "Semi", "Fragile", "Clothes", "Props", "Incap", "All"}
 
 -- Fill these in with whatever blurb you want shown next to each
 -- category's name on the Cosplays tab --
 local CATEGORY_DESCRIPTIONS = {
-	Full = "",
-	Semi = "",
-	Fragile = "",
-	Accessory = "",
-	External = "",
-	All = "",
+	Full = "Complete transformations, head to toe",
+	Semi = "Partial transformations, mixed with your normal gear",
+	Fragile = "Toys that can break, fall off, or fade mid-fight",
+	Clothes = "Clothing and armor-replacing toys",
+	Props = "Weapons, tools, and other held items",
+	Incap = "Toys that incapacitate, restrain, or disable",
+	All = "Every toy in your collection",
 }
 
 -- Short tags shown on each toy cell for categories it's already in --
@@ -33,9 +34,20 @@ local CATEGORY_ABBR = {
 	Full = "Fu",
 	Semi = "Se",
 	Fragile = "Fr",
-	Accessory = "Ac",
-	External = "Ex",
+	Clothes = "Cl",
+	Props = "Pr",
+	Incap = "In",
 	All = "Al",
+}
+
+-- Add an old->new pair here whenever you rename an entry in CATEGORIES,
+-- so existing per-toy list/pool data, the categoryEnabled flag, and the
+-- category's macro carry over instead of resetting. Safe to leave old
+-- entries in permanently -- once migrated there's nothing left under
+-- the old name to move.
+local CATEGORY_RENAMES = {
+	Accessory = "Clothes",
+	External = "Props",
 }
 
 --------------------------------------------------------------------
@@ -178,6 +190,15 @@ rcContent.Thanks:SetText("For all my collection completionists <3 \n zecmo - Run
 rcContent.Thanks:SetFont("Fonts\\FRIZQT__.TTF", 9)
 rcContent.Thanks:SetJustifyH("RIGHT")
 
+-- Jumps straight to the Blizzard Toy Box, for cross-checking toys --
+local rcToyBoxButton = CreateFrame("Button", nil, rcContent, "UIPanelButtonTemplate")
+rcToyBoxButton:SetSize(150, 22)
+rcToyBoxButton:SetPoint("TOPRIGHT", -10, -10)
+rcToyBoxButton:SetText("Toy Collection")
+rcToyBoxButton:SetScript("OnClick", function()
+	ToggleCollectionsJournal(3) -- Collections Journal tab order: Mounts, Pets, Toys, Heirlooms
+end)
+
 --------------------------------------------------------------------
 -- Tabs [Cosplays = category overview, like OPie's Ring Bindings.
 --       Toys    = the toggle-select toy grid, like OPie's Custom Rings.]
@@ -234,29 +255,13 @@ for i, cat in ipairs(CATEGORIES) do
 	row:SetPoint("TOPLEFT", 10, -(i-1)*MACRO_ROW_HEIGHT)
 	row:SetSize(COMMON_WIDTH-90, MACRO_ROW_HEIGHT)
 
-	row.name = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	row.name:SetPoint("TOPLEFT", 0, 0)
-	row.name:SetFont("Fonts\\FRIZQT__.TTF", 15)
-	row.name:SetText(cat)
-
-	-- Free-text blurb, filled in via CATEGORY_DESCRIPTIONS above --
-	row.desc = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-	row.desc:SetPoint("LEFT", row.name, "RIGHT", 15, 0)
-	row.desc:SetPoint("RIGHT", row, "RIGHT", -160, 0)
-	row.desc:SetJustifyH("LEFT")
-	row.desc:SetText(CATEGORY_DESCRIPTIONS[cat] or "")
-
-	-- Checkbox stays on the right, but its label reads leftward off the
-	-- checkbox (instead of rightward off it) so it can't run off-panel --
+	-- Toggle sits to the left of the category name, centered on the full
+	-- row height -- no label needed, its position next to the name says
+	-- what it's for --
 	row.enable = CreateFrame("CheckButton", nil, row, "UICheckButtonTemplate")
-	row.enable:SetPoint("TOPRIGHT", 0, 3)
+	row.enable:SetPoint("LEFT", row, "LEFT", 4, 0)
 	row.enable:SetSize(22, 22)
-	row.enable.Text:ClearAllPoints()
-	row.enable.Text:SetPoint("RIGHT", row.enable, "LEFT", -4, 0)
-	row.enable.Text:SetJustifyH("RIGHT")
-	row.enable.Text:SetText("\"" .. cat .. "\" macro")
-	row.enable.Text:SetTextColor(1, 1, 1, 1)
-	row.enable.Text:SetFont("Fonts\\FRIZQT__.TTF", 12)
+	row.enable.Text:Hide()
 	row.enable:SetScript("OnClick", function(self)
 		local enabled = self:GetChecked() and true or false
 		rcSettings.categoryEnabled[cat] = enabled
@@ -265,8 +270,20 @@ for i, cat in ipairs(CATEGORIES) do
 		end
 	end)
 
+	row.name = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	row.name:SetPoint("TOPLEFT", 34, 0)
+	row.name:SetFont("Fonts\\FRIZQT__.TTF", 15)
+	row.name:SetText(cat)
+
+	-- Free-text blurb, filled in via CATEGORY_DESCRIPTIONS above --
+	row.desc = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	row.desc:SetPoint("LEFT", row.name, "RIGHT", 15, 0)
+	row.desc:SetPoint("RIGHT", row, "RIGHT", -10, 0)
+	row.desc:SetJustifyH("LEFT")
+	row.desc:SetText(CATEGORY_DESCRIPTIONS[cat] or "")
+
 	row.count = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-	row.count:SetPoint("TOPLEFT", 0, -18)
+	row.count:SetPoint("TOPLEFT", row.name, "TOPLEFT", 0, -18)
 	row.count:SetText("0 toy(s) enabled")
 
 	local divider = row:CreateTexture(nil, "BACKGROUND")
@@ -274,6 +291,16 @@ for i, cat in ipairs(CATEGORIES) do
 	divider:SetHeight(1)
 	divider:SetPoint("TOPLEFT", row.count, "BOTTOMLEFT", 0, -6)
 	divider:SetPoint("RIGHT", row, "RIGHT", 0, 0)
+
+	-- Matching line above the first row, so Full gets a divider above it
+	-- just like every other category gets one from the row before it --
+	if i == 1 then
+		local topDivider = row:CreateTexture(nil, "BACKGROUND")
+		topDivider:SetColorTexture(0.25, 0.25, 0.25, 1)
+		topDivider:SetHeight(1)
+		topDivider:SetPoint("BOTTOMLEFT", row, "TOPLEFT", 0, 0)
+		topDivider:SetPoint("RIGHT", row, "RIGHT", 0, 0)
+	end
 
 	rcMacroCatRows[cat] = row
 end
@@ -618,11 +645,39 @@ local function SyncNewToysIntoOptions()
 				-- migrate from the single-flag-per-category format
 				opt[cat] = {list = entry, pool = entry}
 			elseif type(entry) ~= "table" then
-				opt[cat] = {list = true, pool = true}
+				opt[cat] = {list = false, pool = false}
 			else
-				if entry.list == nil then entry.list = true end
-				if entry.pool == nil then entry.pool = true end
+				if entry.list == nil then entry.list = false end
+				if entry.pool == nil then entry.pool = false end
 			end
+		end
+	end
+end
+
+-- Moves saved data from a renamed category's old key to its new one
+-- (see CATEGORY_RENAMES above), and deletes the now-stale macro left
+-- behind under the old name --
+local function MigrateCategoryRenames()
+	for oldName, newName in pairs(CATEGORY_RENAMES) do
+		if rcSettings.categoryEnabled[oldName] ~= nil then
+			if rcSettings.categoryEnabled[newName] == nil then
+				rcSettings.categoryEnabled[newName] = rcSettings.categoryEnabled[oldName]
+			end
+			rcSettings.categoryEnabled[oldName] = nil
+		end
+
+		for _, opt in pairs(rcOptions) do
+			if type(opt) == "table" and opt[oldName] ~= nil then
+				if opt[newName] == nil then
+					opt[newName] = opt[oldName]
+				end
+				opt[oldName] = nil
+			end
+		end
+
+		local oldMacroIndex = GetMacroIndexByName(oldName)
+		if oldMacroIndex > 0 then
+			DeleteMacro(oldMacroIndex)
 		end
 	end
 end
@@ -713,9 +768,12 @@ rcListener:SetScript("OnEvent", function(self, event, arg1)
 		rcOptions = rcOptions or {}
 		rcSettings = rcSettings or {}
 		rcSettings.categoryEnabled = rcSettings.categoryEnabled or {}
+		MigrateCategoryRenames()
 		for _, cat in ipairs(CATEGORIES) do
 			if rcSettings.categoryEnabled[cat] == nil then
-				rcSettings.categoryEnabled[cat] = true
+				-- New users start with only Full active; every other
+				-- category's macro defaults to inactive --
+				rcSettings.categoryEnabled[cat] = (cat == "Full")
 			end
 			rcMacroCatRows[cat].enable:SetChecked(rcSettings.categoryEnabled[cat])
 		end
