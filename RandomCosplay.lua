@@ -2,6 +2,13 @@ local addon = ...
 
 local rcDebug = false
 
+-- true : the Toys tab grid shows every toy, so you can curate/toggle freely.
+-- false: the grid only shows toys already checked into the selected
+--        category -- i.e. the list you've settled on, for reviewing or
+--        pruning. Unchecking one still removes it from that category
+--        (and it disappears from view, since it's no longer in the list).
+local rcConfigMode = true
+
 --------------------------------------------------------------------
 -- Macro Categories
 --   Each one gets its own toy pool and its own auto-updating macro,
@@ -19,6 +26,16 @@ local CATEGORY_DESCRIPTIONS = {
 	Accessory = "",
 	External = "",
 	All = "",
+}
+
+-- Short tags shown on each toy cell for categories it's already in --
+local CATEGORY_ABBR = {
+	Full = "Fu",
+	Semi = "Se",
+	Fragile = "Fr",
+	Accessory = "Ac",
+	External = "Ex",
+	All = "Al",
 }
 
 --------------------------------------------------------------------
@@ -242,7 +259,10 @@ function RefreshMacroTabCounts()
 		local opt = data.owned and rcOptions[data.id]
 		if opt then
 			for _, cat in ipairs(CATEGORIES) do
-				if opt[cat] then counts[cat] = counts[cat] + 1 end
+				local entry = opt[cat]
+				if entry and entry.list and entry.pool then
+					counts[cat] = counts[cat] + 1
+				end
 			end
 		end
 	end
@@ -294,7 +314,9 @@ local rcDesc = rcTabToys:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 rcDesc:SetPoint("LEFT", rcTabButtons["Toys"], "RIGHT", 10, 0)
 rcDesc:SetPoint("RIGHT", rcOptionsPanel, "TOPRIGHT", -15, -53)
 rcDesc:SetJustifyH("LEFT")
-rcDesc:SetText("Toggle which toys belong to the Selected pool.")
+rcDesc:SetText(rcConfigMode
+	and "Toggle which toys are candidates for the Selected category's list."
+	or "Toggle which of the Selected category's listed toys are active in its pool.")
 rcDesc:SetFont("Fonts\\FRIZQT__.TTF", 13)
 
 -- Search box
@@ -338,7 +360,7 @@ rcScrollChild:SetHeight(1)
 local COLS = 3
 local GRID_WIDTH = SettingsPanel.Container:GetWidth()-55
 local COL_OFFSET = math.floor(GRID_WIDTH / COLS)
-local ROW_WIDTH, ROW_HEIGHT, ROW_STEP, ICON_SIZE = COL_OFFSET - 6, 36, 38, 28
+local ROW_WIDTH, ROW_HEIGHT, ROW_STEP, ICON_SIZE = COL_OFFSET - 6, 42, 44, 28
 
 local function PlayCheckboxSound(self)
 	PlaySound(SOUNDKIT[self:GetChecked() and "IG_MAINMENU_OPTION_CHECKBOX_ON" or "IG_MAINMENU_OPTION_CHECKBOX_OFF"])
@@ -402,15 +424,21 @@ local function CreateToyButtonShell(parent)
 	f:GetCheckedTexture():SetBlendMode("ADD")
 	f:GetCheckedTexture():SetAllPoints(f.icon)
 
-	-- Full width of the column, vertically centered against the icon, and
-	-- allowed to wrap to a second line instead of being truncated --
+	-- Full width of the column, allowed to wrap to a second line instead
+	-- of being truncated. A small tag line sits below it listing which
+	-- other categories this toy is already assigned to --
 	f.name = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	f.name:SetHeight(ROW_HEIGHT - 4)
-	f.name:SetJustifyV("MIDDLE")
+	f.name:SetHeight(ROW_HEIGHT - 14)
+	f.name:SetJustifyV("TOP")
 	f.name:SetNonSpaceWrap(true)
-	f.name:SetPoint("LEFT", f.icon, "RIGHT", 4, 0)
+	f.name:SetPoint("TOPLEFT", ICON_SIZE + 5, -2)
 	f.name:SetPoint("RIGHT", -2, 0)
 	f.name:SetJustifyH("LEFT")
+
+	f.tags = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	f.tags:SetPoint("BOTTOMLEFT", ICON_SIZE + 5, 2)
+	f.tags:SetPoint("RIGHT", -2, 0)
+	f.tags:SetJustifyH("LEFT")
 
 	f:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -420,7 +448,7 @@ local function CreateToyButtonShell(parent)
 	f:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	f:SetScript("OnClick", function(self)
 		if not self.owned then
-			-- Uncollected toys can't be toggled into a pool --
+			-- Uncollected toys can't be toggled into a list or pool --
 			self:SetChecked(false)
 			return
 		end
@@ -430,8 +458,20 @@ local function CreateToyButtonShell(parent)
 			opt = {}
 			rcOptions[self.toyID] = opt
 		end
-		opt[rcCurrentCategory] = self:GetChecked() and true or false
+		local entry = opt[rcCurrentCategory]
+		if not entry then
+			entry = {list = false, pool = false}
+			opt[rcCurrentCategory] = entry
+		end
+		if rcConfigMode then
+			entry.list = self:GetChecked() and true or false
+		else
+			entry.pool = self:GetChecked() and true or false
+		end
 		RefreshMacroTabCounts()
+		if not rcConfigMode then
+			ReflowToyGrid()
+		end
 	end)
 
 	return f
@@ -455,7 +495,15 @@ function ReflowToyGrid()
 	local shown = 0
 	for i = 1, #rcToys do
 		local row = rcToyButtons[i]
-		if query == "" or rcToys[i].name:lower():find(query, 1, true) then
+		local data = rcToys[i]
+		local matchesSearch = query == "" or data.name:lower():find(query, 1, true)
+		local inList = true
+		if not rcConfigMode then
+			local opt = rcOptions[data.id]
+			local entry = opt and opt[rcCurrentCategory]
+			inList = entry and entry.list and true or false
+		end
+		if matchesSearch and inList then
 			shown = shown + 1
 			local col = (shown - 1) % COLS
 			local r = math.floor((shown - 1) / COLS)
@@ -488,7 +536,21 @@ local function RebuildToyRows()
 		f.name:SetText(data.name)
 		f.name:SetTextColor(data.owned and 1 or 0.5, data.owned and 1 or 0.5, data.owned and 1 or 0.5)
 		local opt = rcOptions[data.id]
-		f:SetChecked(data.owned and opt and opt[rcCurrentCategory] and true or false)
+		local entry = opt and opt[rcCurrentCategory]
+		local flag = entry and (rcConfigMode and entry.list or entry.pool)
+		f:SetChecked(data.owned and flag and true or false)
+
+		local otherCats = {}
+		if opt then
+			for _, c in ipairs(CATEGORIES) do
+				if c ~= rcCurrentCategory then
+					local e = opt[c]
+					local v = e and (rcConfigMode and e.list or e.pool)
+					if v then table.insert(otherCats, CATEGORY_ABBR[c] or c) end
+				end
+			end
+		end
+		f.tags:SetText(#otherCats > 0 and ("Also: " .. table.concat(otherCats, ", ")) or "")
 	end
 	for i = #rcToys + 1, #rcToyButtons do
 		rcToyButtons[i]:Hide()
@@ -513,9 +575,9 @@ local function SyncNewToysIntoOptions()
 		local id = rcToys[i].id
 		local opt = rcOptions[id]
 		if type(opt) == "boolean" then
-			-- migrate from the old single-pool format
+			-- migrate from the oldest single-pool format
 			local converted = {}
-			for _, cat in ipairs(CATEGORIES) do converted[cat] = opt end
+			for _, cat in ipairs(CATEGORIES) do converted[cat] = {list = opt, pool = opt} end
 			opt = converted
 			rcOptions[id] = opt
 		elseif type(opt) ~= "table" then
@@ -523,8 +585,15 @@ local function SyncNewToysIntoOptions()
 			rcOptions[id] = opt
 		end
 		for _, cat in ipairs(CATEGORIES) do
-			if opt[cat] == nil then
-				opt[cat] = true
+			local entry = opt[cat]
+			if type(entry) == "boolean" then
+				-- migrate from the single-flag-per-category format
+				opt[cat] = {list = entry, pool = entry}
+			elseif type(entry) ~= "table" then
+				opt[cat] = {list = true, pool = true}
+			else
+				if entry.list == nil then entry.list = true end
+				if entry.pool == nil then entry.pool = true end
 			end
 		end
 	end
@@ -544,17 +613,32 @@ rcSelectAll:SetSize(100, 25)
 rcSelectAll:SetText("Select all")
 rcSelectAll:SetScript("OnClick", function(self)
 	for i = 1, #rcToys do
-		if rcToys[i].owned then
-			rcToyButtons[i]:SetChecked(true)
-			local opt = rcOptions[rcToys[i].id]
+		local data = rcToys[i]
+		if data.owned then
+			local opt = rcOptions[data.id]
 			if not opt then
 				opt = {}
-				rcOptions[rcToys[i].id] = opt
+				rcOptions[data.id] = opt
 			end
-			opt[rcCurrentCategory] = true
+			local entry = opt[rcCurrentCategory]
+			if not entry then
+				entry = {list = false, pool = false}
+				opt[rcCurrentCategory] = entry
+			end
+			if rcConfigMode then
+				entry.list = true
+				rcToyButtons[i]:SetChecked(true)
+			elseif entry.list then
+				-- Pool mode only activates toys already in this category's list --
+				entry.pool = true
+				rcToyButtons[i]:SetChecked(true)
+			end
 		end
 	end
 	RefreshMacroTabCounts()
+	if not rcConfigMode then
+		ReflowToyGrid()
+	end
 end)
 
 -- Deselect All button --
@@ -564,15 +648,30 @@ rcDeselectAll:SetSize(100, 25)
 rcDeselectAll:SetText("Deselect all")
 rcDeselectAll:SetScript("OnClick", function(self)
 	for i = 1, #rcToys do
-		rcToyButtons[i]:SetChecked(false)
-		local opt = rcOptions[rcToys[i].id]
+		local data = rcToys[i]
+		local opt = rcOptions[data.id]
 		if not opt then
 			opt = {}
-			rcOptions[rcToys[i].id] = opt
+			rcOptions[data.id] = opt
 		end
-		opt[rcCurrentCategory] = false
+		local entry = opt[rcCurrentCategory]
+		if not entry then
+			entry = {list = false, pool = false}
+			opt[rcCurrentCategory] = entry
+		end
+		if rcConfigMode then
+			entry.list = false
+			rcToyButtons[i]:SetChecked(false)
+		elseif entry.list then
+			-- Pool mode only affects toys already in this category's list --
+			entry.pool = false
+			rcToyButtons[i]:SetChecked(false)
+		end
 	end
 	RefreshMacroTabCounts()
+	if not rcConfigMode then
+		ReflowToyGrid()
+	end
 end)
 
 --------------------------------------------------------------------
@@ -646,7 +745,8 @@ function RefreshCategoryPool(cat)
 	for i = 1, #rcToys do
 		local data = rcToys[i]
 		local opt = rcOptions[data.id]
-		if opt and opt[cat] and PlayerHasToy(data.id) then
+		local entry = opt and opt[cat]
+		if entry and entry.list and entry.pool and PlayerHasToy(data.id) then
 			table.insert(rcCatList[cat], data.id)
 		end
 	end
