@@ -515,8 +515,10 @@ local function CreateToyButtonShell(parent)
 	end)
 	f:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	f:SetScript("OnClick", function(self)
-		if not self.owned then
-			-- Uncollected toys can't be toggled into a list or pool --
+		if not self.owned and not rcConfigMode then
+			-- Uncollected toys can only be pre-added to a category's list
+			-- (config mode), not activated in its pool -- you can't use
+			-- a toy you don't have yet --
 			self:SetChecked(false)
 			return
 		end
@@ -606,7 +608,7 @@ local function RebuildToyRows()
 		local opt = rcOptions[data.id]
 		local entry = opt and opt[rcCurrentCategory]
 		local flag = entry and (rcConfigMode and entry.list or entry.pool)
-		f:SetChecked(data.owned and flag and true or false)
+		f:SetChecked((data.owned or rcConfigMode) and flag and true or false)
 
 		local otherCats = {}
 		if opt then
@@ -658,7 +660,9 @@ local function SyncNewToysIntoOptions()
 				-- migrate from the single-flag-per-category format
 				opt[cat] = {list = entry, pool = entry}
 			elseif type(entry) ~= "table" then
-				opt[cat] = {list = false, pool = false}
+				local shipped = RC_DEFAULT_TOY_LISTS[id]
+				local seedList = shipped and shipped[cat] or false
+				opt[cat] = {list = seedList, pool = false}
 			else
 				if entry.list == nil then entry.list = false end
 				if entry.pool == nil then entry.pool = false end
@@ -772,6 +776,94 @@ rcDeselectAll:SetScript("OnClick", function(self)
 	if not rcConfigMode then
 		ReflowToyGrid()
 	end
+end)
+
+--------------------------------------------------------------------
+-- Export Defaults [config mode only, since that's where list membership
+-- is actually curated -- dumps current picks in the exact format
+-- RandomCosplayDefaults.lua expects, ready to copy/paste in]
+--------------------------------------------------------------------
+
+local rcExportWindow = CreateFrame("Frame", "RandomCosplayExportWindow", UIParent, "BasicFrameTemplateWithInset")
+rcExportWindow:SetSize(500, 500)
+rcExportWindow:SetPoint("CENTER")
+rcExportWindow:SetFrameStrata("DIALOG")
+rcExportWindow:SetClampedToScreen(true)
+rcExportWindow:Hide()
+rcExportWindow.TitleText:SetText("Random Cosplay - Export Defaults")
+rcExportWindow:SetMovable(true)
+rcExportWindow:EnableMouse(true)
+rcExportWindow:RegisterForDrag("LeftButton")
+rcExportWindow:SetScript("OnDragStart", rcExportWindow.StartMoving)
+rcExportWindow:SetScript("OnDragStop", rcExportWindow.StopMovingOrSizing)
+tinsert(UISpecialFrames, "RandomCosplayExportWindow")
+
+local rcExportHint = rcExportWindow:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+rcExportHint:SetPoint("TOPLEFT", 12, -30)
+rcExportHint:SetPoint("RIGHT", -12, 0)
+rcExportHint:SetJustifyH("LEFT")
+rcExportHint:SetText("Ctrl+A to select, Ctrl+C to copy -- then paste over the RC_DEFAULT_TOY_LISTS table in RandomCosplayDefaults.lua and /reload.")
+
+local rcExportScroll = CreateFrame("ScrollFrame", nil, rcExportWindow, "UIPanelScrollFrameTemplate")
+rcExportScroll:SetPoint("TOPLEFT", 12, -50)
+rcExportScroll:SetPoint("BOTTOMRIGHT", -30, 40)
+
+local rcExportBox = CreateFrame("EditBox", nil, rcExportScroll)
+rcExportBox:SetMultiLine(true)
+rcExportBox:SetFontObject(ChatFontNormal)
+rcExportBox:SetWidth(440)
+rcExportBox:SetAutoFocus(false)
+rcExportBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+rcExportScroll:SetScrollChild(rcExportBox)
+
+local rcExportClose = CreateFrame("Button", nil, rcExportWindow, "UIPanelButtonTemplate")
+rcExportClose:SetPoint("BOTTOM", 0, 10)
+rcExportClose:SetSize(90, 22)
+rcExportClose:SetText("Close")
+rcExportClose:SetScript("OnClick", function() rcExportWindow:Hide() end)
+
+-- Only list membership is exported -- pool is a runtime "currently
+-- active" flag, not a curation choice, so it has no place in a shipped
+-- default (see the "each pool field defaults to false" rule) --
+local function BuildDefaultsExportString()
+	local ids = {}
+	for id, opt in pairs(rcOptions) do
+		if type(opt) == "table" then
+			table.insert(ids, id)
+		end
+	end
+	table.sort(ids)
+
+	local lines = {"RC_DEFAULT_TOY_LISTS = {"}
+	for _, id in ipairs(ids) do
+		local opt = rcOptions[id]
+		local catsOut = {}
+		for _, cat in ipairs(CATEGORIES) do
+			local entry = opt[cat]
+			if entry and entry.list then
+				table.insert(catsOut, cat .. " = true")
+			end
+		end
+		if #catsOut > 0 then
+			local toy = rcToysByID[id]
+			local comment = toy and (" -- " .. toy.name) or ""
+			table.insert(lines, string.format("\t[%d] = { %s },%s", id, table.concat(catsOut, ", "), comment))
+		end
+	end
+	table.insert(lines, "}")
+	return table.concat(lines, "\n")
+end
+
+local rcExportButton = CreateFrame("Button", nil, rcTabToys, "UIPanelButtonTemplate")
+rcExportButton:SetPoint("BOTTOMLEFT", 15, 5)
+rcExportButton:SetSize(140, 25)
+rcExportButton:SetText("Export Defaults")
+rcExportButton:SetShown(rcConfigMode)
+rcExportButton:SetScript("OnClick", function()
+	rcExportBox:SetText(BuildDefaultsExportString())
+	rcExportBox:HighlightText()
+	rcExportBox:SetFocus()
+	rcExportWindow:Show()
 end)
 
 --------------------------------------------------------------------

@@ -11,4 +11,5 @@
 ## X-Localizations: enUS, enGB
 ## X-CompatibleLocales: enUS, enGB
 
+RandomCosplayDefaults.lua
 RandomCosplay.lua
