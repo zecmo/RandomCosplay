@@ -249,17 +249,30 @@ rcMacroScrollChild:SetPoint("TOPRIGHT", -5, -30)
 rcMacroScrollChild:SetHeight(1)
 
 local MACRO_ROW_HEIGHT = 46
+local MACRO_CHECK_INDENT = 4
+local MACRO_NAME_INDENT = 34
+local MACRO_NAME_COL_WIDTH = 70
+local MACRO_DESC_INDENT = MACRO_NAME_INDENT + MACRO_NAME_COL_WIDTH + 10
 local rcMacroCatRows = {}
 for i, cat in ipairs(CATEGORIES) do
 	local row = CreateFrame("Frame", nil, rcMacroScrollChild)
 	row:SetPoint("TOPLEFT", 10, -(i-1)*MACRO_ROW_HEIGHT)
 	row:SetSize(COMMON_WIDTH-90, MACRO_ROW_HEIGHT)
 
+	-- Divider along the top of every row -- since rows stack with no gap,
+	-- this doubles as the line between each pair of categories, and gives
+	-- Full a line above it too, same as every other category gets --
+	local topDivider = row:CreateTexture(nil, "BACKGROUND")
+	topDivider:SetColorTexture(0.25, 0.25, 0.25, 1)
+	topDivider:SetHeight(1)
+	topDivider:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0)
+	topDivider:SetPoint("TOPRIGHT", row, "TOPRIGHT", 0, 0)
+
 	-- Toggle sits to the left of the category name, centered on the full
 	-- row height -- no label needed, its position next to the name says
 	-- what it's for --
 	row.enable = CreateFrame("CheckButton", nil, row, "UICheckButtonTemplate")
-	row.enable:SetPoint("LEFT", row, "LEFT", 4, 0)
+	row.enable:SetPoint("LEFT", row, "LEFT", MACRO_CHECK_INDENT, 0)
 	row.enable:SetSize(22, 22)
 	row.enable.Text:Hide()
 	row.enable:SetScript("OnClick", function(self)
@@ -270,40 +283,39 @@ for i, cat in ipairs(CATEGORIES) do
 		end
 	end)
 
+	-- Fixed-width column so every category name lines up, and a little
+	-- top padding so it doesn't sit flush against the divider above it --
 	row.name = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	row.name:SetPoint("TOPLEFT", 34, 0)
+	row.name:SetPoint("TOPLEFT", MACRO_NAME_INDENT, -8)
+	row.name:SetWidth(MACRO_NAME_COL_WIDTH)
+	row.name:SetJustifyH("LEFT")
 	row.name:SetFont("Fonts\\FRIZQT__.TTF", 15)
 	row.name:SetText(cat)
-
-	-- Free-text blurb, filled in via CATEGORY_DESCRIPTIONS above --
-	row.desc = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-	row.desc:SetPoint("LEFT", row.name, "RIGHT", 15, 0)
-	row.desc:SetPoint("RIGHT", row, "RIGHT", -10, 0)
-	row.desc:SetJustifyH("LEFT")
-	row.desc:SetText(CATEGORY_DESCRIPTIONS[cat] or "")
 
 	row.count = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 	row.count:SetPoint("TOPLEFT", row.name, "TOPLEFT", 0, -18)
 	row.count:SetText("0 toy(s) enabled")
 
-	local divider = row:CreateTexture(nil, "BACKGROUND")
-	divider:SetColorTexture(0.25, 0.25, 0.25, 1)
-	divider:SetHeight(1)
-	divider:SetPoint("TOPLEFT", row.count, "BOTTOMLEFT", 0, -6)
-	divider:SetPoint("RIGHT", row, "RIGHT", 0, 0)
-
-	-- Matching line above the first row, so Full gets a divider above it
-	-- just like every other category gets one from the row before it --
-	if i == 1 then
-		local topDivider = row:CreateTexture(nil, "BACKGROUND")
-		topDivider:SetColorTexture(0.25, 0.25, 0.25, 1)
-		topDivider:SetHeight(1)
-		topDivider:SetPoint("BOTTOMLEFT", row, "TOPLEFT", 0, 0)
-		topDivider:SetPoint("RIGHT", row, "RIGHT", 0, 0)
-	end
+	-- Free-text blurb, filled in via CATEGORY_DESCRIPTIONS above -- bigger
+	-- than the name/count text and vertically centered in the row, since
+	-- it isn't tied to the name/count stack sitting at the top --
+	row.desc = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	row.desc:SetPoint("LEFT", row, "LEFT", MACRO_DESC_INDENT, 0)
+	row.desc:SetPoint("RIGHT", row, "RIGHT", -10, 0)
+	row.desc:SetJustifyH("LEFT")
+	row.desc:SetFont("Fonts\\FRIZQT__.TTF", 13)
+	row.desc:SetText(CATEGORY_DESCRIPTIONS[cat] or "")
 
 	rcMacroCatRows[cat] = row
 end
+
+-- Closing line under the last category, mirroring the one above the first --
+local rcMacroBottomDivider = rcMacroScrollChild:CreateTexture(nil, "BACKGROUND")
+rcMacroBottomDivider:SetColorTexture(0.25, 0.25, 0.25, 1)
+rcMacroBottomDivider:SetHeight(1)
+rcMacroBottomDivider:SetPoint("TOPLEFT", rcMacroCatRows[CATEGORIES[#CATEGORIES]], "BOTTOMLEFT", 0, 0)
+rcMacroBottomDivider:SetPoint("TOPRIGHT", rcMacroCatRows[CATEGORIES[#CATEGORIES]], "BOTTOMRIGHT", 0, 0)
+
 rcMacroScrollChild:SetHeight(#CATEGORIES * MACRO_ROW_HEIGHT)
 
 function RefreshMacroTabCounts()
