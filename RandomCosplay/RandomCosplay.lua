@@ -497,20 +497,32 @@ local function CreateToyButtonShell(parent)
 	f:GetCheckedTexture():SetAllPoints(f.icon)
 
 	-- Full width of the column, allowed to wrap to a second line instead
-	-- of being truncated. A small tag line sits below it listing which
-	-- other categories this toy is already assigned to --
+	-- of being truncated. In config mode, a small tag line sits below it
+	-- listing which other categories this toy is already assigned to --
+	-- outside config mode there's no tag line, so the name is vertically
+	-- centered against the icon instead of pinned to the top.
 	f.name = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	f.name:SetHeight(ROW_HEIGHT - 14)
-	f.name:SetJustifyV("TOP")
 	f.name:SetNonSpaceWrap(true)
-	f.name:SetPoint("TOPLEFT", ICON_SIZE + 5, -2)
 	f.name:SetPoint("RIGHT", -2, 0)
 	f.name:SetJustifyH("LEFT")
+	if rcConfigMode then
+		f.name:SetHeight(ROW_HEIGHT - 14)
+		f.name:SetJustifyV("TOP")
+		f.name:SetPoint("TOPLEFT", ICON_SIZE + 5, -2)
+	else
+		f.name:SetHeight(ROW_HEIGHT - 4)
+		f.name:SetJustifyV("MIDDLE")
+		f.name:SetPoint("LEFT", ICON_SIZE + 5, 0)
+	end
 
+	-- Abbreviation tags are only meaningful while curating lists in config
+	-- mode -- outside it they're just clutter, so the fontstring is never
+	-- shown (and RebuildToyRows skips computing its text entirely) --
 	f.tags = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 	f.tags:SetPoint("BOTTOMLEFT", ICON_SIZE + 5, 2)
 	f.tags:SetPoint("RIGHT", -2, 0)
 	f.tags:SetJustifyH("LEFT")
+	f.tags:SetShown(rcConfigMode)
 
 	f:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -614,17 +626,19 @@ local function RebuildToyRows()
 		local flag = entry and (rcConfigMode and entry.list or entry.pool)
 		f:SetChecked((data.owned or rcConfigMode) and flag and true or false)
 
-		local otherCats = {}
-		if opt then
-			for _, c in ipairs(CATEGORIES) do
-				if c ~= rcCurrentCategory then
-					local e = opt[c]
-					local v = e and (rcConfigMode and e.list or e.pool)
-					if v then table.insert(otherCats, CATEGORY_ABBR[c] or c) end
+		if rcConfigMode then
+			local otherCats = {}
+			if opt then
+				for _, c in ipairs(CATEGORIES) do
+					if c ~= rcCurrentCategory then
+						local e = opt[c]
+						local v = e and (rcConfigMode and e.list or e.pool)
+						if v then table.insert(otherCats, CATEGORY_ABBR[c] or c) end
+					end
 				end
 			end
+			f.tags:SetText(#otherCats > 0 and ("Also: " .. table.concat(otherCats, ", ")) or "")
 		end
-		f.tags:SetText(#otherCats > 0 and ("Also: " .. table.concat(otherCats, ", ")) or "")
 	end
 	for i = #rcToys + 1, #rcToyButtons do
 		rcToyButtons[i]:Hide()
