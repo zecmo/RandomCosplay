@@ -7,7 +7,7 @@ local rcDebug = false
 --        category -- i.e. the list you've settled on, for reviewing or
 --        pruning. Unchecking one still removes it from that category
 --        (and it disappears from view, since it's no longer in the list).
-local rcConfigMode = true
+local rcConfigMode = false
 
 --------------------------------------------------------------------
 -- Macro Categories
@@ -15,15 +15,15 @@ local rcConfigMode = true
 --   named after the category itself.
 --------------------------------------------------------------------
 
-local CATEGORIES = {"Full", "Semi", "Fragile", "Clothes", "Props", "Incap", "All"}
+local CATEGORIES = {"Full", "Fight", "Fragile", "Flair", "Props", "Incap", "All"}
 
 -- Fill these in with whatever blurb you want shown next to each
 -- category's name on the Cosplays tab --
 local CATEGORY_DESCRIPTIONS = {
 	Full = "Complete - Transformed during combat and mounts",
-	Semi = "Combat - Combat does not break, but not visible while mounted",
+	Fight = "Combat - Combat does not break, but not visible while mounted",
 	Fragile = "Dollar Store - Broken by mounting, combat, damage... moving",
-	Clothes = "Flair - Items worn by, carried, or attached to your character",
+	Flair = "Flair - Items worn by, carried, or attached to your character",
 	Props = "Stuff - Carried/placed items, summons, other effects",
 	Incap = "Risky - Toys that incapacitate or cause loss of control",
 	All = " Work in Progress - Every toy you have in your collection",
@@ -32,9 +32,9 @@ local CATEGORY_DESCRIPTIONS = {
 -- Short tags shown on each toy cell for categories it's already in --
 local CATEGORY_ABBR = {
 	Full = "Fu",
-	Semi = "Se",
+	Fight = "Fi",
 	Fragile = "Fr",
-	Clothes = "Cl",
+	Flair = "Fl",
 	Props = "Pr",
 	Incap = "In",
 	All = "Al",
@@ -44,10 +44,14 @@ local CATEGORY_ABBR = {
 -- so existing per-toy list/pool data, the categoryEnabled flag, and the
 -- category's macro carry over instead of resetting. Safe to leave old
 -- entries in permanently -- once migrated there's nothing left under
--- the old name to move.
+-- the old name to move. Point every historical name straight at its
+-- current final name (not at an intermediate old name) so a save file
+-- that skips several versions still lands in the right place.
 local CATEGORY_RENAMES = {
-	Accessory = "Clothes",
+	Accessory = "Flair",
 	External = "Props",
+	Semi = "Fight",
+	Clothes = "Flair",
 }
 
 --------------------------------------------------------------------
