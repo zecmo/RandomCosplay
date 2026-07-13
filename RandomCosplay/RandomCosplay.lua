@@ -20,13 +20,13 @@ local CATEGORIES = {"Full", "Semi", "Fragile", "Clothes", "Props", "Incap", "All
 -- Fill these in with whatever blurb you want shown next to each
 -- category's name on the Cosplays tab --
 local CATEGORY_DESCRIPTIONS = {
-	Full = "Complete transformations, head to toe",
-	Semi = "Partial transformations, mixed with your normal gear",
-	Fragile = "Toys that can break, fall off, or fade mid-fight",
-	Clothes = "Clothing and armor-replacing toys",
-	Props = "Weapons, tools, and other held items",
-	Incap = "Toys that incapacitate, restrain, or disable",
-	All = "Every toy in your collection",
+	Full = "Complete - Transformed during combat and mounts",
+	Semi = "Combat - Combat does not break, but not visible while mounted",
+	Fragile = "Dollar Store - Broken by mounting, combat, damage... moving",
+	Clothes = "Flair - Items worn by, carried, or attached to your character",
+	Props = "Stuff - Carried/placed items, summons, other effects",
+	Incap = "Risky - Toys that incapacitate or cause loss of control",
+	All = " Work in Progress - Every toy you have in your collection",
 }
 
 -- Short tags shown on each toy cell for categories it's already in --
@@ -143,11 +143,11 @@ end
 local COMMON_WIDTH = SettingsPanel.Container:GetWidth()
 
 local rcOptionsPanel = CreateFrame("Frame")
-rcOptionsPanel.name = "Random Cosplay [/rc or /cosplay]"
+rcOptionsPanel.name = "Random Cosplay [/rc, /cos, /cosplay]"
 rcOptionsPanel.OnCommit = function() RCOptionsOkay(); end
 rcOptionsPanel.OnDefault = function() end
 rcOptionsPanel.OnRefresh = function() end
-local rcCategory = Settings.RegisterCanvasLayoutCategory(rcOptionsPanel, "Random Cosplay [/rc or /cosplay]")
+local rcCategory = Settings.RegisterCanvasLayoutCategory(rcOptionsPanel, "Random Cosplay [/rc,/cos]")
 Settings.RegisterAddOnCategory(rcCategory)
 
 -- Standalone window, used only when opened via /rc or /cosplay --
@@ -238,7 +238,8 @@ SetActiveTab("Cosplays")
 
 local rcMacroTabDesc = rcTabMacros:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 rcMacroTabDesc:SetPoint("TOPLEFT", 15, -5)
-rcMacroTabDesc:SetText("Each category below maintains its own randomly-rotating macro of the same name.")
+rcMacroTabDesc:SetText("Each set below creates a macro to randomly choose toys from your toggled selections.")
+--rcMacroTabDesc:SetText("Each category below maintains its own randomly-rotating macro of the same name.")
 rcMacroTabDesc:SetFont("Fonts\\FRIZQT__.TTF", 13)
 
 -- Category rows are few enough (and now compact enough) to just fit
@@ -382,8 +383,8 @@ rcDesc:SetPoint("LEFT", rcTabButtons["Toys"], "RIGHT", 10, 0)
 rcDesc:SetPoint("RIGHT", rcContent, "TOPRIGHT", -15, -53)
 rcDesc:SetJustifyH("LEFT")
 rcDesc:SetText(rcConfigMode
-	and "Toggle which toys are candidates for the Selected category's list."
-	or "Toggle which of the Selected category's listed toys are active in its pool.")
+	and "Toggle which toys are candidates for the Selected Set's list."
+	or "Toggle which toys are active in the pool of the Selected Set.")
 rcDesc:SetFont("Fonts\\FRIZQT__.TTF", 13)
 
 -- Search box
@@ -706,6 +707,9 @@ local rcSelectAll = CreateFrame("Button", nil, rcTabToys, "UIPanelButtonTemplate
 rcSelectAll:SetPoint("BOTTOMLEFT", 15, 5)
 rcSelectAll:SetSize(100, 25)
 rcSelectAll:SetText("Select all")
+-- Bulk-selecting straight from the full collection is too blunt while
+-- curating the list itself -- only offered in pool mode --
+rcSelectAll:SetShown(not rcConfigMode)
 rcSelectAll:SetScript("OnClick", function(self)
 	for i = 1, #rcToys do
 		local data = rcToys[i]
@@ -741,6 +745,7 @@ local rcDeselectAll = CreateFrame("Button", nil, rcTabToys, "UIPanelButtonTempla
 rcDeselectAll:SetPoint("BOTTOMLEFT", 130, 5)
 rcDeselectAll:SetSize(100, 25)
 rcDeselectAll:SetText("Deselect all")
+rcDeselectAll:SetShown(not rcConfigMode)
 rcDeselectAll:SetScript("OnClick", function(self)
 	for i = 1, #rcToys do
 		local data = rcToys[i]
@@ -871,7 +876,6 @@ function RefreshCategoryPool(cat)
 	end
 
 	if #rcCatList[cat] == 0 then
-		print("|cffFF0000RandomCosplay [" .. cat .. "]: No valid toy chosen -|r You cry...")
 		rcCatSrc[cat] = "\n/cry"
 	else
 		rcCatSrc[cat] = "\n/click rcButton" .. cat .. " 1\n/click rcButton" .. cat .. " LeftButton 1"
@@ -996,6 +1000,7 @@ end)
 --------------------------------------------------------------------
 SLASH_RandomCosplay1 = "/rc"
 SLASH_RandomCosplay2 = "/cosplay"
+SLASH_RandomCosplay3 = "/cos"
 function SlashCmdList.RandomCosplay(msg, editbox)
 	if rcFloatingWindow:IsShown() then
 		rcFloatingWindow:Hide()
