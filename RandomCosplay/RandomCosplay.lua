@@ -23,7 +23,7 @@ local CATEGORY_DESCRIPTIONS = {
 	Full = "Complete - Transformed during combat and mounts",
 	Fight = "Combat - Combat does not break, but not visible while mounted",
 	Fragile = "Dollar Store - Broken by mounting, combat, damage... moving",
-	Flair = "Flair - Items worn by, carried, or attached to your character",
+	Flair = "Clothes - Items worn by, carried, or attached to your character",
 	Props = "Stuff - Carried/placed items, summons, other effects",
 	Incap = "Risky - Toys that incapacitate or cause loss of control",
 	All = " Work in Progress - Every toy you have in your collection",
@@ -1075,7 +1075,7 @@ end
 --------------------------------------------------------------------
 local rcActionListener = CreateFrame("Frame")
 rcActionListener:RegisterEvent("PLAYER_ENTERING_WORLD")
-rcActionListener:RegisterEvent("UNIT_SPELLCAST_STOP")
+rcActionListener:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
 rcActionListener:RegisterEvent("UNIT_SPELLCAST_FAILED")
 rcActionListener:SetScript("OnEvent", function(self, event, arg1, arg2, arg3)
 	if InCombatLockdown() then return end
@@ -1088,7 +1088,7 @@ rcActionListener:SetScript("OnEvent", function(self, event, arg1, arg2, arg3)
 			end
 		end
 		self:UnregisterEvent("PLAYER_ENTERING_WORLD")
-	elseif event == "UNIT_SPELLCAST_STOP" and arg1 == "player" then
+	elseif event == "UNIT_SPELLCAST_SUCCEEDED" and arg1 == "player" then
 		for _, cat in ipairs(CATEGORIES) do
 			local cur = rcCatCurrentToy[cat]
 			if cur and cur.spellId == arg3 then
