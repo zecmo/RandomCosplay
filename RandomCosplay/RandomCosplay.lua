@@ -88,6 +88,18 @@ local rcToys, rcToysByID = {}, {}
 local rcToyFilterString = ""
 hooksecurefunc(C_ToyBox, "SetFilterString", function(s) rcToyFilterString = s or "" end)
 
+-- The real Toy Box UI (Blizzard_Collections) only seeds its own sane
+-- filter defaults (Collected shown, everything else on) the first time
+-- its actual frame is shown -- which may never happen at all for a player
+-- who only ever uses this addon's own panel. If we scan before that's
+-- happened, every filter reads as an honest "false" (not nil), and a pure
+-- save/restore just perpetuates that same all-hidden state forever, since
+-- nothing else in a normal session would ever flip it to something sane.
+-- So: establish sane defaults ourselves exactly once per login/reload,
+-- then trust and preserve whatever's there (ours or the player's own
+-- later edits via the real Journal) on every call after that.
+local rcFiltersBaselined = false
+
 local function BuildToyList()
 	wipe(rcToys)
 	wipe(rcToysByID)
@@ -126,23 +138,28 @@ local function BuildToyList()
 		end
 	end
 
-	-- The getters above can return nil if Blizzard hasn't initialized the
-	-- Toy Box filter state yet this session (e.g. the player has never
-	-- opened the real Collections UI) -- writing that nil straight back
-	-- into a setter reads as "off", which would silently leave the
-	-- player's actual Toy Box UI with everything filtered out. Fall back
-	-- to "shown/checked" (Blizzard's own default) instead of ever
-	-- restoring a nil we never actually observed.
 	tx.SetFilterString(savedFilterString)
-	tx.SetCollectedShown(savedCollected == nil and true or savedCollected)
-	tx.SetUncollectedShown(savedUncollected == nil and false or savedUncollected)
-	for i = 1, C_PetJournal.GetNumPetSources() do
-		local v = savedSources[i]
-		tx.SetSourceTypeFilter(i, v == nil and true or v)
-	end
-	for i = 1, GetNumExpansions() do
-		local v = savedExpansions[i]
-		tx.SetExpansionTypeFilter(i, v == nil and true or v)
+	if rcFiltersBaselined then
+		-- Already established a real baseline this session -- trust and
+		-- preserve exactly whatever we just captured, no matter what it is.
+		tx.SetCollectedShown(savedCollected)
+		tx.SetUncollectedShown(savedUncollected)
+		for i = 1, C_PetJournal.GetNumPetSources() do
+			tx.SetSourceTypeFilter(i, savedSources[i])
+		end
+		for i = 1, GetNumExpansions() do
+			tx.SetExpansionTypeFilter(i, savedExpansions[i])
+		end
+	else
+		-- First scan this session -- Blizzard's own defaults may never
+		-- have been seeded (see comment above rcFiltersBaselined). Set
+		-- them ourselves, exactly once, instead of preserving a state
+		-- that was never actually initialized by anything.
+		tx.SetCollectedShown(true)
+		tx.SetUncollectedShown(true)
+		tx.SetAllSourceTypeFilters(true)
+		tx.SetAllExpansionTypeFilters(true)
+		rcFiltersBaselined = true
 	end
 	tx.ForceToyRefilter()
 
