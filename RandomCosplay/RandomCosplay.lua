@@ -120,14 +120,23 @@ local function BuildToyList()
 		end
 	end
 
+	-- The getters above can return nil if Blizzard hasn't initialized the
+	-- Toy Box filter state yet this session (e.g. the player has never
+	-- opened the real Collections UI) -- writing that nil straight back
+	-- into a setter reads as "off", which would silently leave the
+	-- player's actual Toy Box UI with everything filtered out. Fall back
+	-- to "shown/checked" (Blizzard's own default) instead of ever
+	-- restoring a nil we never actually observed.
 	tx.SetFilterString(savedFilterString)
-	tx.SetCollectedShown(savedCollected)
-	tx.SetUncollectedShown(savedUncollected)
+	tx.SetCollectedShown(savedCollected == nil and true or savedCollected)
+	tx.SetUncollectedShown(savedUncollected == nil and false or savedUncollected)
 	for i = 1, C_PetJournal.GetNumPetSources() do
-		tx.SetSourceTypeFilter(i, savedSources[i])
+		local v = savedSources[i]
+		tx.SetSourceTypeFilter(i, v == nil and true or v)
 	end
 	for i = 1, GetNumExpansions() do
-		tx.SetExpansionTypeFilter(i, savedExpansions[i])
+		local v = savedExpansions[i]
+		tx.SetExpansionTypeFilter(i, v == nil and true or v)
 	end
 	tx.ForceToyRefilter()
 
@@ -141,20 +150,20 @@ end
 -- UI in Options panel [rcContent holds all the actual UI, and gets
 -- reparented between the embedded Settings canvas (default, reached
 -- via Options > AddOns) and a standalone freefloating window (opened
--- via /rc or /cosplay) -- same content, same state, two homes]
+-- via /cos or /cosplay) -- same content, same state, two homes]
 --------------------------------------------------------------------
 
 local COMMON_WIDTH = SettingsPanel.Container:GetWidth()
 
 local rcOptionsPanel = CreateFrame("Frame")
-rcOptionsPanel.name = "Random Cosplay [/rc, /cos, /cosplay]"
+rcOptionsPanel.name = "Random Cosplay [/cos, /cosplay]"
 rcOptionsPanel.OnCommit = function() RCOptionsOkay(); end
 rcOptionsPanel.OnDefault = function() end
 rcOptionsPanel.OnRefresh = function() end
-local rcCategory = Settings.RegisterCanvasLayoutCategory(rcOptionsPanel, "Random Cosplay [/rc,/cos]")
+local rcCategory = Settings.RegisterCanvasLayoutCategory(rcOptionsPanel, "Random Cosplay [/cos]")
 Settings.RegisterAddOnCategory(rcCategory)
 
--- Standalone window, used only when opened via /rc or /cosplay --
+-- Standalone window, used only when opened via /cos or /cosplay --
 local rcFloatingWindow = CreateFrame("Frame", "RandomCosplayFloatingWindow", UIParent, "BasicFrameTemplateWithInset")
 rcFloatingWindow:SetSize(COMMON_WIDTH + 30, 560)
 rcFloatingWindow:SetPoint("CENTER")
@@ -217,7 +226,9 @@ rcTabToys:SetPoint("TOPLEFT", 5, -70)
 rcTabToys:SetPoint("BOTTOMRIGHT", -5, 5)
 
 local rcTabButtons = {}
+local rcLastTab = "Cosplays"
 local function SetActiveTab(tabName)
+	rcLastTab = tabName
 	rcTabMacros:SetShown(tabName == "Cosplays")
 	rcTabToys:SetShown(tabName == "Toys")
 	for name, b in pairs(rcTabButtons) do
@@ -885,13 +896,28 @@ rcExportButton:SetScript("OnClick", function()
 end)
 
 --------------------------------------------------------------------
+-- C_ToyBox's filter functions (SetFilterString, SetAllSourceTypeFilters,
+-- ForceToyRefilter, etc.) are backed by Blizzard_Collections, which is
+-- load-on-demand -- on a fresh install the player hasn't necessarily
+-- opened the Collections Journal yet this session, so it may not be
+-- loaded when BuildToyList first runs, leaving the toy list empty.
+--------------------------------------------------------------------
+local function EnsureCollectionsLoaded()
+	if not C_AddOns.IsAddOnLoaded("Blizzard_Collections") then
+		C_AddOns.LoadAddOn("Blizzard_Collections")
+	end
+end
+
+--------------------------------------------------------------------
 -- Init/Awake AddonLoaded Msg Handling & Loading
 --------------------------------------------------------------------
 local rcListener = CreateFrame("Frame")
 rcListener:RegisterEvent("ADDON_LOADED")
 rcListener:RegisterEvent("NEW_TOY_ADDED")
+rcListener:RegisterEvent("TOYS_UPDATED")
 rcListener:SetScript("OnEvent", function(self, event, arg1)
 	if event == "ADDON_LOADED" and arg1 == addon then
+		EnsureCollectionsLoaded()
 		rcOptions = rcOptions or {}
 		rcSettings = rcSettings or {}
 		rcSettings.categoryEnabled = rcSettings.categoryEnabled or {}
@@ -909,7 +935,7 @@ rcListener:SetScript("OnEvent", function(self, event, arg1)
 		SyncNewToysIntoOptions()
 		RebuildToyRows()
 		self:UnregisterEvent("ADDON_LOADED")
-	elseif event == "NEW_TOY_ADDED" and rcOptions then
+	elseif (event == "NEW_TOY_ADDED" or event == "TOYS_UPDATED") and rcOptions then
 		BuildToyList()
 		SyncNewToysIntoOptions()
 		RebuildToyRows()
@@ -1108,14 +1134,13 @@ end)
 --------------------------------------------------------------------
 -- Create slash commands
 --------------------------------------------------------------------
-SLASH_RandomCosplay1 = "/rc"
-SLASH_RandomCosplay2 = "/cosplay"
-SLASH_RandomCosplay3 = "/cos"
+SLASH_RandomCosplay1 = "/cosplay"
+SLASH_RandomCosplay2 = "/cos"
 function SlashCmdList.RandomCosplay(msg, editbox)
 	if rcFloatingWindow:IsShown() then
 		rcFloatingWindow:Hide()
 	else
-		SetActiveTab("Cosplays")
+		SetActiveTab(rcLastTab)
 		rcFloatingWindow:Show()
 	end
 end
