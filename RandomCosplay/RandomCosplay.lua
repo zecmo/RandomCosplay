@@ -15,7 +15,7 @@ local rcConfigMode = false
 --   named after the category itself.
 --------------------------------------------------------------------
 
-local CATEGORIES = {"Full", "Fight", "Fragile", "Flair", "Props", "Incap", "All"}
+local CATEGORIES = {"Full", "Fight", "Fragile", "Flair", "Any", "Props", "Incap", "All"}
 
 -- Fill these in with whatever blurb you want shown next to each
 -- category's name on the Cosplays tab --
@@ -26,6 +26,7 @@ local CATEGORY_DESCRIPTIONS = {
 	Flair = "Clothes - Items worn by, carried, or attached to your character",
 	Props = "Stuff - Carried/placed items, summons, other effects",
 	Incap = "Risky - Toys that incapacitate or cause loss of control",
+	Any = "Grab Bag - Auto-pool from your active Full/Fight/Fragile/Flair sets",
 	All = "Everything - Customize every toy you have in your collection!",
 }
 
@@ -37,8 +38,13 @@ local CATEGORY_ABBR = {
 	Flair = "Fl",
 	Props = "Pr",
 	Incap = "In",
+	Any = "An",
 	All = "Al",
 }
+
+-- The categories that feed "Any" -- deliberately just the four "look"
+-- categories, not Props/Incap/All --
+local ANY_SOURCE_CATEGORIES = {"Full", "Fight", "Fragile", "Flair"}
 
 -- Add an old->new pair here whenever you rename an entry in CATEGORIES,
 -- so existing per-toy list/pool data, the categoryEnabled flag, and the
@@ -334,6 +340,32 @@ rcMacroBottomDivider:SetPoint("TOPRIGHT", rcMacroCatRows[CATEGORIES[#CATEGORIES]
 
 rcMacroScrollChild:SetHeight(#CATEGORIES * MACRO_ROW_HEIGHT)
 
+--------------------------------------------------------------------
+-- "Any" has no list/pool of its own -- it's the union of every toy
+-- currently pooled (list+pool) in whichever of the four costume
+-- categories are themselves enabled (maintaining a macro). Fully
+-- computed on demand, nothing to curate or toggle per-toy.
+--------------------------------------------------------------------
+local function GetAnyToyIds()
+	local ids = {}
+	for i = 1, #rcToys do
+		local data = rcToys[i]
+		local opt = data.owned and rcOptions[data.id]
+		if opt then
+			for _, cat in ipairs(ANY_SOURCE_CATEGORIES) do
+				if rcSettings.categoryEnabled[cat] then
+					local entry = opt[cat]
+					if entry and entry.list and entry.pool then
+						table.insert(ids, data.id)
+						break
+					end
+				end
+			end
+		end
+	end
+	return ids
+end
+
 function RefreshMacroTabCounts()
 	local counts = {}
 	for _, cat in ipairs(CATEGORIES) do counts[cat] = 0 end
@@ -342,13 +374,16 @@ function RefreshMacroTabCounts()
 		local opt = data.owned and rcOptions[data.id]
 		if opt then
 			for _, cat in ipairs(CATEGORIES) do
-				local entry = opt[cat]
-				if entry and entry.list and entry.pool then
-					counts[cat] = counts[cat] + 1
+				if cat ~= "Any" then
+					local entry = opt[cat]
+					if entry and entry.list and entry.pool then
+						counts[cat] = counts[cat] + 1
+					end
 				end
 			end
 		end
 	end
+	counts["Any"] = #GetAnyToyIds()
 	for _, cat in ipairs(CATEGORIES) do
 		local n = counts[cat]
 		local text
@@ -383,15 +418,22 @@ end
 local rcCurrentCategory = CATEGORIES[1]
 
 local rcCategoryButtons = {}
-for i, cat in ipairs(CATEGORIES) do
-	local b = CreateFrame("Button", nil, rcTabToys, "UIPanelButtonTemplate")
-	b:SetSize(76, 22)
-	b:SetPoint("TOPLEFT", 5 + (i-1)*80, -2)
-	b:SetText(cat)
+local rcVisibleCatCount = 0
+for _, cat in ipairs(CATEGORIES) do
 	-- "All" has nothing to curate (see SyncNewToysIntoOptions -- it always
 	-- forces list = true), so there's no reason to expose it while
-	-- curating other categories' shipped defaults --
-	b:SetShown(cat ~= "All" or not rcConfigMode)
+	-- curating other categories' shipped defaults. "Any" is fully derived
+	-- (see GetAnyToyIds) and never has its own per-toy list/pool data, so
+	-- it never gets a button at all, in either mode --
+	local shown = cat ~= "Any" and (cat ~= "All" or not rcConfigMode)
+	local b = CreateFrame("Button", nil, rcTabToys, "UIPanelButtonTemplate")
+	b:SetSize(76, 22)
+	b:SetText(cat)
+	b:SetShown(shown)
+	if shown then
+		rcVisibleCatCount = rcVisibleCatCount + 1
+		b:SetPoint("TOPLEFT", 5 + (rcVisibleCatCount-1)*80, -2)
+	end
 	rcCategoryButtons[cat] = b
 end
 
@@ -688,24 +730,32 @@ local function SyncNewToysIntoOptions()
 			rcOptions[id] = opt
 		end
 		for _, cat in ipairs(CATEGORIES) do
-			local entry = opt[cat]
-			if type(entry) == "boolean" then
-				-- migrate from the single-flag-per-category format
-				opt[cat] = {list = entry, pool = entry}
-			elseif type(entry) ~= "table" then
-				local shipped = RC_DEFAULT_TOY_LISTS[id]
-				local seedList = shipped and shipped[cat] or false
-				opt[cat] = {list = seedList, pool = false}
+			if cat == "Any" then
+				-- "Any" has no per-toy data of its own at all -- its pool
+				-- is fully derived from the other categories every time
+				-- it's needed (see GetAnyToyIds), so there's nothing to
+				-- store or migrate, and any stale entry gets wiped --
+				opt[cat] = nil
 			else
-				if entry.list == nil then entry.list = false end
-				if entry.pool == nil then entry.pool = false end
-			end
+				local entry = opt[cat]
+				if type(entry) == "boolean" then
+					-- migrate from the single-flag-per-category format
+					opt[cat] = {list = entry, pool = entry}
+				elseif type(entry) ~= "table" then
+					local shipped = RC_DEFAULT_TOY_LISTS[id]
+					local seedList = shipped and shipped[cat] or false
+					opt[cat] = {list = seedList, pool = false}
+				else
+					if entry.list == nil then entry.list = false end
+					if entry.pool == nil then entry.pool = false end
+				end
 
-			-- "All" means literally every toy -- it ignores curated/shipped
-			-- list membership entirely and is always considered "in the
-			-- list", so nothing needs to be individually checked into it --
-			if cat == "All" then
-				opt[cat].list = true
+				-- "All" means literally every toy -- it ignores curated/shipped
+				-- list membership entirely and is always considered "in the
+				-- list", so nothing needs to be individually checked into it --
+				if cat == "All" then
+					opt[cat].list = true
+				end
 			end
 		end
 	end
@@ -1014,13 +1064,17 @@ end
 -- Generate the list of valid, enabled toys for one category
 --------------------------------------------------------------------
 function RefreshCategoryPool(cat)
-	rcCatList[cat] = {}
-	for i = 1, #rcToys do
-		local data = rcToys[i]
-		local opt = rcOptions[data.id]
-		local entry = opt and opt[cat]
-		if entry and entry.list and entry.pool and PlayerHasToy(data.id) then
-			table.insert(rcCatList[cat], data.id)
+	if cat == "Any" then
+		rcCatList[cat] = GetAnyToyIds()
+	else
+		rcCatList[cat] = {}
+		for i = 1, #rcToys do
+			local data = rcToys[i]
+			local opt = rcOptions[data.id]
+			local entry = opt and opt[cat]
+			if entry and entry.list and entry.pool and PlayerHasToy(data.id) then
+				table.insert(rcCatList[cat], data.id)
+			end
 		end
 	end
 
