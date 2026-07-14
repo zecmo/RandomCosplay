@@ -182,7 +182,7 @@ RC_DEFAULT_TOY_LISTS = {
 	[118244] = { Full = true }, -- Iron Buccaneer's Hat
 	[118427] = { Props = true }, -- Autographed Hearthstone Card
 	[118716] = { Fragile = true }, -- Goren Garb
-	[118937] = { Full = true, All = true }, -- Gamon's Braid
+	[118937] = { Full = true }, -- Gamon's Braid
 	[118938] = { Full = true }, -- Manastorm's Duplicator
 	[119001] = { Props = true }, -- Mystery Keg
 	[119003] = { Props = true }, -- Void Totem

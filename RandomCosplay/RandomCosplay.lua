@@ -26,7 +26,7 @@ local CATEGORY_DESCRIPTIONS = {
 	Flair = "Clothes - Items worn by, carried, or attached to your character",
 	Props = "Stuff - Carried/placed items, summons, other effects",
 	Incap = "Risky - Toys that incapacitate or cause loss of control",
-	All = " Work in Progress - Every toy you have in your collection",
+	All = "Everything - Customize every toy you have in your collection!",
 }
 
 -- Short tags shown on each toy cell for categories it's already in --
@@ -388,6 +388,10 @@ for i, cat in ipairs(CATEGORIES) do
 	b:SetSize(76, 22)
 	b:SetPoint("TOPLEFT", 5 + (i-1)*80, -2)
 	b:SetText(cat)
+	-- "All" has nothing to curate (see SyncNewToysIntoOptions -- it always
+	-- forces list = true), so there's no reason to expose it while
+	-- curating other categories' shipped defaults --
+	b:SetShown(cat ~= "All" or not rcConfigMode)
 	rcCategoryButtons[cat] = b
 end
 
@@ -696,6 +700,13 @@ local function SyncNewToysIntoOptions()
 				if entry.list == nil then entry.list = false end
 				if entry.pool == nil then entry.pool = false end
 			end
+
+			-- "All" means literally every toy -- it ignores curated/shipped
+			-- list membership entirely and is always considered "in the
+			-- list", so nothing needs to be individually checked into it --
+			if cat == "All" then
+				opt[cat].list = true
+			end
 		end
 	end
 end
@@ -868,8 +879,10 @@ local function BuildDefaultsExportString()
 		local opt = rcOptions[id]
 		local catsOut = {}
 		for _, cat in ipairs(CATEGORIES) do
+			-- "All" is always list = true (see SyncNewToysIntoOptions) --
+			-- shipping that for every toy would just be noise --
 			local entry = opt[cat]
-			if entry and entry.list then
+			if cat ~= "All" and entry and entry.list then
 				table.insert(catsOut, cat .. " = true")
 			end
 		end
