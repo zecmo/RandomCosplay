@@ -731,6 +731,54 @@ function RebuildTagRail()
 end
 
 --------------------------------------------------------------------
+-- Shared hover tooltip for a menu row that names a set: the set name
+-- plus its CATEGORY_DESCRIPTIONS blurb (No Set gets a fixed line;
+-- custom sets have no blurb, so they show just the name). Used by both
+-- the Sets menu's checkboxes and the Inherit flyout's entries.
+--
+-- The menu system anchors the tooltip itself, only AFTER the SetTooltip
+-- callback returns and again when it Show()s, so it lands bottom-left
+-- by default. We want it right of the row: the callback names the
+-- intended owner in rcMenuTooltipOwner, and the one-time GameTooltip
+-- OnShow hook re-anchors the instant it shows -- same frame as the
+-- framework's placement, so there's no flash at the old spot. A
+-- next-frame C_Timer backstop (in the callback) covers the rare case
+-- where OnShow doesn't fire, e.g. the tooltip staying up while moving
+-- directly between two rows. Guarded on owner identity throughout, so
+-- neither ever touches an unrelated tooltip.
+--------------------------------------------------------------------
+local rcMenuTooltipOwner
+GameTooltip:HookScript("OnShow", function(self)
+	if rcMenuTooltipOwner and self:GetOwner() == rcMenuTooltipOwner then
+		self:ClearAllPoints()
+		self:SetPoint("LEFT", rcMenuTooltipOwner, "RIGHT", 0, 0)
+	end
+end)
+
+local function AttachSetInfoTooltip(elementDescription, tag)
+	elementDescription:SetTooltip(function(tooltip)
+		GameTooltip_SetTitle(tooltip, tag)
+		local desc = CATEGORY_DESCRIPTIONS[tag]
+		if tag == UNTAGGED then
+			desc = "Toys not in any set"
+		end
+		if desc and desc ~= "" then
+			GameTooltip_AddNormalLine(tooltip, desc)
+		end
+		local owner = tooltip:GetOwner()
+		if owner then
+			rcMenuTooltipOwner = owner
+			C_Timer.After(0, function()
+				if tooltip:GetOwner() == owner and tooltip:IsShown() then
+					tooltip:ClearAllPoints()
+					tooltip:SetPoint("LEFT", owner, "RIGHT", 0, 0)
+				end
+			end)
+		end
+	end)
+end
+
+--------------------------------------------------------------------
 -- The Sets menu [the header's Sets button]: "New Set" leads, then the
 -- custom sets (if any), then a checkbox per set -- shipped then custom
 -- -- controlling whether that set is in use. Checked shows it in the
@@ -775,9 +823,10 @@ end
 rcSetsButton:SetScript("OnClick", function(self)
 	local menu = MenuUtil.CreateContextMenu(self, function(owner, rootDescription)
 		local function AddEntry(parent, tag, label)
-			parent:CreateCheckbox(label or tag,
+			local checkbox = parent:CreateCheckbox(label or tag,
 				function() return not rcSettings.hiddenSets[tag] end,
 				function() ToggleSetVisibility(tag) end)
+			AttachSetInfoTooltip(checkbox, tag)
 		end
 		-- "New Set" leads the list --
 		rootDescription:CreateButton("+ New Set", function()
@@ -1225,24 +1274,6 @@ function OpenToyTagMenu(cellButton)
 	end)
 end
 
--- The Inherit flyout's per-set tooltip wants to sit right of the set
--- cell, but the menu system anchors it (bottom-left-ish) itself, only
--- AFTER our SetTooltip callback returns AND again when it Show()s. The
--- SetTooltip callback stashes the intended owner here; this one-time
--- OnShow hook then re-anchors the instant the tooltip shows -- same
--- frame as the framework's own placement, so there's no flash at the
--- old spot first. Guarded on owner identity so it never touches any
--- other tooltip. A next-frame C_Timer backstop (in the callback) still
--- catches the rare case where OnShow doesn't fire, e.g. the tooltip
--- staying up while moving directly between two flyout items --
-local rcInheritTooltipOwner
-GameTooltip:HookScript("OnShow", function(self)
-	if rcInheritTooltipOwner and self:GetOwner() == rcInheritTooltipOwner then
-		self:ClearAllPoints()
-		self:SetPoint("LEFT", rcInheritTooltipOwner, "RIGHT", 0, 0)
-	end
-end)
-
 -- Right-click menu on a custom tag's rail entry --
 function OpenRailTagMenu(railButton)
 	local tag = railButton.tagName
@@ -1256,38 +1287,9 @@ function OpenRailTagMenu(railButton)
 			inheritMenu:CreateTitle(group.header)
 			for _, srcTag in ipairs(group.tags) do
 				local button = inheritMenu:CreateButton("   " .. srcTag, function() InheritSetInto(tag, srcTag) end)
-				-- Same info the rail's hover tooltip shows, minus the toy
-				-- count -- just the name and its CATEGORY_DESCRIPTIONS blurb.
-				-- Keep SetTooltip for the show/hide lifecycle (it's what
-				-- makes the tooltip appear at all), then nudge it to the
-				-- right of the set cell, vertically centered on it. The
-				-- menu system re-anchors the tooltip AFTER this callback
-				-- returns, so a SetPoint made here is overwritten --
-				-- re-anchor one frame later instead, once it's settled.
-				-- Guarded on owner/shown so a stale timer never moves
-				-- someone else's tooltip; if anything here is a no-op the
-				-- tooltip simply keeps its default spot rather than
-				-- vanishing --
-				button:SetTooltip(function(tooltip)
-					GameTooltip_SetTitle(tooltip, srcTag)
-					local desc = CATEGORY_DESCRIPTIONS[srcTag]
-					if desc and desc ~= "" then
-						GameTooltip_AddNormalLine(tooltip, desc)
-					end
-					local owner = tooltip:GetOwner()
-					if owner then
-						-- OnShow hook (above) repositions same-frame; this
-						-- names the target it acts on --
-						rcInheritTooltipOwner = owner
-						-- Backstop for the no-OnShow case --
-						C_Timer.After(0, function()
-							if tooltip:GetOwner() == owner and tooltip:IsShown() then
-								tooltip:ClearAllPoints()
-								tooltip:SetPoint("LEFT", owner, "RIGHT", 0, 0)
-							end
-						end)
-					end
-				end)
+				-- Name + description, anchored right of the row (see
+				-- AttachSetInfoTooltip) --
+				AttachSetInfoTooltip(button, srcTag)
 			end
 		end
 		local otherCustomTags = GetCustomTags()
