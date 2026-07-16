@@ -1225,6 +1225,24 @@ function OpenToyTagMenu(cellButton)
 	end)
 end
 
+-- The Inherit flyout's per-set tooltip wants to sit right of the set
+-- cell, but the menu system anchors it (bottom-left-ish) itself, only
+-- AFTER our SetTooltip callback returns AND again when it Show()s. The
+-- SetTooltip callback stashes the intended owner here; this one-time
+-- OnShow hook then re-anchors the instant the tooltip shows -- same
+-- frame as the framework's own placement, so there's no flash at the
+-- old spot first. Guarded on owner identity so it never touches any
+-- other tooltip. A next-frame C_Timer backstop (in the callback) still
+-- catches the rare case where OnShow doesn't fire, e.g. the tooltip
+-- staying up while moving directly between two flyout items --
+local rcInheritTooltipOwner
+GameTooltip:HookScript("OnShow", function(self)
+	if rcInheritTooltipOwner and self:GetOwner() == rcInheritTooltipOwner then
+		self:ClearAllPoints()
+		self:SetPoint("LEFT", rcInheritTooltipOwner, "RIGHT", 0, 0)
+	end
+end)
+
 -- Right-click menu on a custom tag's rail entry --
 function OpenRailTagMenu(railButton)
 	local tag = railButton.tagName
@@ -1240,18 +1258,34 @@ function OpenRailTagMenu(railButton)
 				local button = inheritMenu:CreateButton("   " .. srcTag, function() InheritSetInto(tag, srcTag) end)
 				-- Same info the rail's hover tooltip shows, minus the toy
 				-- count -- just the name and its CATEGORY_DESCRIPTIONS blurb.
-				-- Anchors bottom-left by default (the menu system's own
-				-- placement); a bottom-center attempt via SetPoint inside
-				-- this callback got silently overridden, and a hand-wired
-				-- OnEnter/OnLeave replacement via AddInitializer/HookScript
-				-- killed the tooltip outright -- both reverted. Back to this
-				-- known-working version until there's a verified way to
-				-- reposition it --
+				-- Keep SetTooltip for the show/hide lifecycle (it's what
+				-- makes the tooltip appear at all), then nudge it to the
+				-- right of the set cell, vertically centered on it. The
+				-- menu system re-anchors the tooltip AFTER this callback
+				-- returns, so a SetPoint made here is overwritten --
+				-- re-anchor one frame later instead, once it's settled.
+				-- Guarded on owner/shown so a stale timer never moves
+				-- someone else's tooltip; if anything here is a no-op the
+				-- tooltip simply keeps its default spot rather than
+				-- vanishing --
 				button:SetTooltip(function(tooltip)
 					GameTooltip_SetTitle(tooltip, srcTag)
 					local desc = CATEGORY_DESCRIPTIONS[srcTag]
 					if desc and desc ~= "" then
 						GameTooltip_AddNormalLine(tooltip, desc)
+					end
+					local owner = tooltip:GetOwner()
+					if owner then
+						-- OnShow hook (above) repositions same-frame; this
+						-- names the target it acts on --
+						rcInheritTooltipOwner = owner
+						-- Backstop for the no-OnShow case --
+						C_Timer.After(0, function()
+							if tooltip:GetOwner() == owner and tooltip:IsShown() then
+								tooltip:ClearAllPoints()
+								tooltip:SetPoint("LEFT", owner, "RIGHT", 0, 0)
+							end
+						end)
 					end
 				end)
 			end
