@@ -43,17 +43,17 @@ local CATEGORY_DESCRIPTIONS = {
 	Ports = "Portals - Teleports and ways to get somewhere else",
 	Hearth = "Hearthstones - Toys that send you home",
 	Pets = "Companions - Battle pet and critter themed toys",
-	Corpse = "Morbid - Skulls, skeletons, and other dead things",
+	Corpse = "Morbid - Honor or taunt a slain player",
 	Zone = "Location - Toys tied to specific zones",
-	Lures = "Fishing - Lures and fishing helpers",
+	Lures = "Fishing - Lures, bobbers, and fishing bait",
 	Eng = "Engineering - Gadgets, gizmos, and tinker toys",
 	Rafts = "Water - Rafts and ways across the water",
 	Friends = "Social - Toys aimed at or shared with other players",
 	Fires = "Campfires - Cooking fires and cozy flames",
 	Banner = "Banners - Standards, flags, and pennants",
-	Summon = "Summons - NPCs, vendors, and helpers you can call in",
+	Summon = "Summons - NPCs, vendors, and helpers you can call",
 	Mail = "Mailboxes - Portable mail access",
-	Maps = "Navigation - Maps and wayfinding",
+	Maps = "Flight Paths - Unlock FPs more easily",
 	Placed = "Ground - Toys that take a second click to place on the ground",
 }
 
@@ -1239,7 +1239,14 @@ function OpenRailTagMenu(railButton)
 			for _, srcTag in ipairs(group.tags) do
 				local button = inheritMenu:CreateButton("   " .. srcTag, function() InheritSetInto(tag, srcTag) end)
 				-- Same info the rail's hover tooltip shows, minus the toy
-				-- count -- just the name and its CATEGORY_DESCRIPTIONS blurb --
+				-- count -- just the name and its CATEGORY_DESCRIPTIONS blurb.
+				-- Anchors bottom-left by default (the menu system's own
+				-- placement); a bottom-center attempt via SetPoint inside
+				-- this callback got silently overridden, and a hand-wired
+				-- OnEnter/OnLeave replacement via AddInitializer/HookScript
+				-- killed the tooltip outright -- both reverted. Back to this
+				-- known-working version until there's a verified way to
+				-- reposition it --
 				button:SetTooltip(function(tooltip)
 					GameTooltip_SetTitle(tooltip, srcTag)
 					local desc = CATEGORY_DESCRIPTIONS[srcTag]
@@ -1278,7 +1285,7 @@ rcDesc:SetPoint("RIGHT", rcContent, "TOPRIGHT", -15, 0)
 rcDesc:SetJustifyH("LEFT")
 rcDesc:SetText(rcConfigMode
 	and "Toggle which toys are candidates for the selected set's list. Right-click a toy for its sets."
-	or "Toggle which toys are active in the selected set's pool. Right-click a toy for its sets.")
+	or "Choose a set, toggle with Left-click, config with Right-click.")
 rcDesc:SetFont("Fonts\\FRIZQT__.TTF", 13)
 
 -- Show-all-toys setting [beside the search box, over the grid; wired up
@@ -1536,6 +1543,65 @@ rcEmptyHint:SetPoint("CENTER", rcOptionsScroll, "CENTER", 0, 20)
 rcEmptyHint:SetJustifyH("CENTER")
 rcEmptyHint:Hide()
 
+-- Search also matches a toy's tooltip text -- both its compact tooltip
+-- lines (flavor text, "Use:" line) AND its linked spell's full
+-- description, which is where most of the actual detail lives (a
+-- toy's own tooltip line is often just a short "Use:" summary; the
+-- spell description behind it -- data.spellId, already resolved in
+-- BuildToyList -- is the fuller text, and is what a word like "cook"/
+-- "cooking" is actually far more likely to appear in). Neither source
+-- is cheap to fetch, so the combined text is memoized per toy the first
+-- time it's needed -- a search box redraw shouldn't be re-querying on
+-- every keystroke for toys whose name already matched (the "or" below
+-- short-circuits past this call whenever it can). Only cached once both
+-- sources have actually resolved; toys still loading are retried on the
+-- next search rather than getting stuck with a half-empty cache entry --
+local rcToyTooltipTextCache = {}
+local function GetToyTooltipText(toyID, spellId)
+	local cached = rcToyTooltipTextCache[toyID]
+	if cached then return cached end
+	local parts = {}
+	local haveTooltip = false
+	local info = C_TooltipInfo.GetToyByItemID(toyID)
+	if info and info.lines then
+		haveTooltip = true
+		for _, line in ipairs(info.lines) do
+			if line.leftText then table.insert(parts, line.leftText) end
+			if line.rightText then table.insert(parts, line.rightText) end
+		end
+	end
+	local haveDesc = not spellId
+	if spellId then
+		local desc = C_Spell.GetSpellDescription(spellId)
+		if desc and desc ~= "" then
+			table.insert(parts, desc)
+			haveDesc = true
+		end
+	end
+	local text = table.concat(parts, " "):lower()
+	if haveTooltip and haveDesc then
+		rcToyTooltipTextCache[toyID] = text
+	end
+	return text
+end
+
+-- Search also matches by set/tag name -- e.g. typing "flair" turns up
+-- every toy currently in the Flair set, regardless of which view you're
+-- browsing. Only sets the toy actually belongs to (list = true) count --
+local function ToyMatchesSetNameSearch(toyID, query)
+	local opt = rcOptions[toyID]
+	if not opt then return false end
+	for _, tag in ipairs(RC_DEFAULT_TAGS) do
+		local e = opt[tag]
+		if e and e.list and tag:lower():find(query, 1, true) then return true end
+	end
+	for _, tag in ipairs(GetCustomTags()) do
+		local e = opt[tag]
+		if e and e.list and tag:lower():find(query, 1, true) then return true end
+	end
+	return false
+end
+
 function ReflowToyGrid()
 	local query = rcSearchBox:GetText():lower()
 	local shown = 0
@@ -1543,6 +1609,8 @@ function ReflowToyGrid()
 		local row = rcToyButtons[i]
 		local data = rcToys[i]
 		local matchesSearch = query == "" or data.name:lower():find(query, 1, true)
+			or GetToyTooltipText(data.id, data.spellId):find(query, 1, true)
+			or ToyMatchesSetNameSearch(data.id, query)
 		local inList = true
 		if rcCurrentCategory == UNTAGGED then
 			-- The one filter that applies in config mode too -- its whole
@@ -1583,7 +1651,7 @@ function ReflowToyGrid()
 		elseif rcCurrentCategory == "Any" then
 			rcEmptyHint:SetText("No set is currently maintaining a macro.")
 		elseif railBtn and railBtn.isCustom then
-			rcEmptyHint:SetText('No toys in "' .. rcCurrentCategory .. '" yet.\n\nRight-click any toy in another view\nto add or remove your sets.')
+			rcEmptyHint:SetText('No toys in "' .. rcCurrentCategory .. '" yet.\n\nRight-click any toy in another view\nto add/remove to your sets.')
 		else
 			rcEmptyHint:SetText("No toys here yet.")
 		end

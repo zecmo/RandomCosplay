@@ -27,15 +27,15 @@ RC_DEFAULT_TOY_LISTS = {
 	[13379] = { Flair = true }, -- Piccolo of the Flaming Fire
 	[17716] = { Eng = true }, -- Snowmaster 9000
 	[18660] = { Eng = true }, -- World Enlarger
-	[18984] = { Eng = true }, -- Dimensional Ripper - Everlook
-	[18986] = { Eng = true }, -- Ultrasafe Transporter: Gadgetzan
+	[18984] = { Ports = true, Eng = true }, -- Dimensional Ripper - Everlook
+	[18986] = { Ports = true, Eng = true }, -- Ultrasafe Transporter: Gadgetzan
 	[23767] = { Props = true }, -- Crashin' Thrashin' Robot
-	[30542] = { Eng = true }, -- Dimensional Ripper - Area 52
-	[30544] = { Eng = true }, -- Ultrasafe Transporter: Toshley's Station
+	[30542] = { Ports = true, Eng = true }, -- Dimensional Ripper - Area 52
+	[30544] = { Ports = true, Eng = true }, -- Ultrasafe Transporter: Toshley's Station
 	[30690] = { Props = true }, -- Power Converter
 	[32542] = { Props = true }, -- Imp in a Ball
 	[32566] = { Props = true }, -- Picnic Basket
-	[32782] = { Fight = true }, -- Time-Lost Figurine
+	[32782] = { Fight = true, gsdfg = true }, -- Time-Lost Figurine
 	[33219] = { Props = true }, -- Goblin Gumbo Kettle
 	[33223] = { Props = true }, -- Fishing Chair
 	[33927] = { Props = true }, -- Brewfest Pony Keg
@@ -46,7 +46,7 @@ RC_DEFAULT_TOY_LISTS = {
 	[35275] = { Full = true }, -- Orb of the Sin'dorei
 	[36862] = { Props = true }, -- Worn Troll Dice
 	[36863] = { Props = true }, -- Decahedral Dwarven Dice
-	[37254] = { Full = true, Fight = true, Flair = true },
+	[37254] = { Full = true, Fight = true, Flair = true, gsdfg = true },
 	[37460] = { Pets = true }, -- Rope Pet Leash
 	[37710] = { Props = true, Incap = true }, -- Crashin' Thrashin' Racer Controller
 	[38301] = { Props = true }, -- D.I.S.C.O.
@@ -54,11 +54,11 @@ RC_DEFAULT_TOY_LISTS = {
 	[40727] = { Eng = true }, -- Gnomish Gravity Well
 	[40768] = { Mail = true }, -- MOLL-E
 	[40895] = { Eng = true }, -- Gnomish X-Ray Specs
-	[43499] = { Fight = true }, -- Iron Boot Flask
+	[43499] = { Fight = true, gsdfg = true }, -- Iron Boot Flask
 	[43824] = { Zone = true }, -- The Schools of Arcane Magic - Mastery
 	[44430] = { Props = true }, -- Titanium Seal of Dalaran
 	[44606] = { Props = true }, -- Toy Train Set
-	[44719] = { Fight = true }, -- Frenzyheart Brew
+	[44719] = { Fight = true, gsdfg = true }, -- Frenzyheart Brew
 	[44820] = { Pets = true }, -- Red Ribbon Pet Leash
 	[45011] = { Banner = true }, -- Stormwind Banner
 	[45013] = { Props = true, Banner = true }, -- Thunder Bluff Banner
@@ -76,7 +76,7 @@ RC_DEFAULT_TOY_LISTS = {
 	[46709] = { Props = true, Incap = true }, -- MiniZep Controller
 	[46780] = { Props = true },
 	[46843] = { Props = true, Banner = true }, -- Argent Crusader's Banner
-	[48933] = { Eng = true }, -- Wormhole Generator: Northrend
+	[48933] = { Ports = true, Eng = true }, -- Wormhole Generator: Northrend
 	[49703] = { Props = true },
 	[50471] = { Props = true }, -- The Heartbreaker
 	[52201] = { Full = true }, -- Muradin's Favor
@@ -84,7 +84,7 @@ RC_DEFAULT_TOY_LISTS = {
 	[53057] = { Full = true }, -- Faded Wizard Hat
 	[54212] = { Incap = true },
 	[54343] = { Props = true, Incap = true }, -- Blue Crashin' Thrashin' Racer Controller
-	[54437] = { Props = true }, -- Tiny Green Ragdoll
+	[54437] = { Props = true, Placed = true }, -- Tiny Green Ragdoll
 	[54438] = { Props = true }, -- Tiny Blue Ragdoll
 	[54452] = { Hearth = true }, -- Ethereal Portal
 	[63141] = { Props = true }, -- Tol Barad Searchlight
@@ -98,12 +98,12 @@ RC_DEFAULT_TOY_LISTS = {
 	[64481] = { Fragile = true }, -- Blessing of the Old God
 	[64482] = { Props = true }, -- Puzzle Box of Yogg-Saron
 	[64488] = { Hearth = true }, -- The Innkeeper's Daughter
-	[64646] = { Fight = true }, -- Bones of Transformation
+	[64646] = { Fight = true, gsdfg = true }, -- Bones of Transformation
 	[64651] = { Fragile = true }, -- Wisp Amulet
 	[64881] = { Props = true }, -- Pendant of the Scarab Storm
 	[64997] = { Props = true }, -- Tol Barad Searchlight
-	[66888] = { Fight = true }, -- Stave of Fur and Claw
-	[67097] = { Props = true }, -- Grim Campfire
+	[66888] = { Fight = true, gsdfg = true }, -- Stave of Fur and Claw
+	[67097] = { Props = true, Fires = true }, -- Grim Campfire
 	[68806] = { Full = true }, -- Kalytha's Haunted Locket
 	[69215] = { Props = true },
 	[69227] = { Props = true },
@@ -114,11 +114,11 @@ RC_DEFAULT_TOY_LISTS = {
 	[69896] = { Props = true }, -- Yellow Balloon
 	[70159] = { Props = true }, -- Mylune's Call
 	[70161] = { Props = true }, -- Mushroom Chair
-	[70722] = { Props = true }, -- Little Wickerman
+	[70722] = { Props = true, Fires = true }, -- Little Wickerman
 	[71137] = { Props = true }, -- Brewfest Keg Pony
 	[71259] = { Full = true }, -- Leyara's Locket
 	[71628] = { Props = true },
-	[72159] = { Fight = true }, -- Magical Ogre Idol
+	[72159] = { Fight = true, gsdfg = true }, -- Magical Ogre Idol
 	[72161] = { Incap = true },
 	[75042] = { Props = true }, -- Flimsy Yellow Balloon
 	[79769] = { Full = true, Flair = true },
@@ -141,7 +141,7 @@ RC_DEFAULT_TOY_LISTS = {
 	[86594] = { Zone = true }, -- Helpful Wikky's Whistle
 	[86596] = { Props = true }, -- Nat's Fishing Chair
 	[87214] = { Eng = true }, -- Blingtron 4000
-	[87215] = { Eng = true }, -- Wormhole Generator: Pandaria
+	[87215] = { Ports = true, Eng = true }, -- Wormhole Generator: Pandaria
 	[87528] = { Flair = true }, -- Honorary Brewmaster Keg
 	[88370] = { Props = true }, -- Puntable Marmot
 	[88375] = { Props = true }, -- Turnip Punching Bag
@@ -188,13 +188,13 @@ RC_DEFAULT_TOY_LISTS = {
 	[104262] = { Flair = true }, -- Odd Polished Stone
 	[104294] = { Full = true }, -- Rime of the Time-Lost Mariner
 	[104302] = { Flair = true }, -- Blackflame Daggers
-	[104309] = { Props = true }, -- Eternal Kiln
+	[104309] = { Props = true, Fires = true }, -- Eternal Kiln
 	[104318] = { Props = true, Incap = true }, -- Crashin' Thrashin' Flyer Controller
 	[104323] = { Friends = true }, -- The Swineskin
 	[104324] = { Friends = true }, -- Foot Ball
 	[104329] = { Zone = true }, -- Ash-Covered Horn
 	[104331] = { Props = true }, -- Warning Sign
-	[105898] = { Fight = true }, -- Moonfang's Paw
+	[105898] = { Fight = true, gsdfg = true }, -- Moonfang's Paw
 	[108631] = { Props = true, Incap = true }, -- Crashin' Thrashin' Roller Controller
 	[108632] = { Props = true, Incap = true }, -- Crashin' Thrashin' Flamer Controller
 	[108633] = { Props = true, Incap = true }, -- Crashin' Thrashin' Cannon Controller
@@ -209,9 +209,9 @@ RC_DEFAULT_TOY_LISTS = {
 	[110560] = { Ports = true }, -- Garrison Hearthstone
 	[111476] = { Flair = true }, -- Stolen Breath
 	[111821] = { Eng = true }, -- Blingtron 5000
-	[112059] = { Eng = true }, -- Wormhole Centrifuge
+	[112059] = { Ports = true, Eng = true }, -- Wormhole Centrifuge
 	[112324] = { Props = true }, -- Nightmarish Hitching Post
-	[113096] = { Fight = true }, -- Bloodmane Charm
+	[113096] = { Fight = true, gsdfg = true }, -- Bloodmane Charm
 	[113375] = { Flair = true }, -- Vindicator's Armor Polish Kit
 	[113540] = { Zone = true }, -- Ba'ruun's Bountiful Bloom
 	[113542] = { Flair = true }, -- Whispers of Rai'Vosh
@@ -222,7 +222,7 @@ RC_DEFAULT_TOY_LISTS = {
 	[115468] = { Flair = true }, -- Permanent Frost Essence
 	[115503] = { Zone = true }, -- Blazing Diamond Pendant
 	[115506] = { Zone = true }, -- Treessassin's Guise
-	[116067] = { Fight = true }, -- Ring of Broken Promises
+	[116067] = { Fight = true, gsdfg = true }, -- Ring of Broken Promises
 	[116113] = { Zone = true }, -- Breath of Talador
 	[116115] = { Full = true, Flair = true }, -- Blazing Wings
 	[116120] = { Props = true, Incap = true }, -- Tasty Talador Lunch
@@ -230,15 +230,15 @@ RC_DEFAULT_TOY_LISTS = {
 	[116125] = { Incap = true }, -- Klikixx's Webspinner
 	[116139] = { Props = true }, -- Haunting Memento
 	[116400] = { Friends = true }, -- Silver-Plated Turkey Shooter
-	[116435] = { Props = true }, -- Cozy Bonfire
-	[116440] = { Fight = true }, -- Burning Defender's Medallion
+	[116435] = { Props = true, Fires = true }, -- Cozy Bonfire
+	[116440] = { Fight = true, gsdfg = true }, -- Burning Defender's Medallion
 	[116456] = { Props = true }, -- Scroll of Storytelling
 	[116651] = { Props = true }, -- True Love Prism
 	[116689] = { Props = true }, -- Pineapple Lounge Cushion
 	[116690] = { Props = true }, -- Safari Lounge Cushion
 	[116691] = { Props = true }, -- Zhevra Lounge Cushion
 	[116692] = { Props = true }, -- Fuzzy Green Lounge Cushion
-	[116757] = { Props = true }, -- Steamworks Sausage Grill
+	[116757] = { Props = true, Fires = true }, -- Steamworks Sausage Grill
 	[116758] = { Flair = true, Banner = true }, -- Brewfest Banner
 	[116763] = { Props = true, Incap = true }, -- Crashin' Thrashin' Shredder Controller
 	[116856] = { Flair = true }, -- "Blooming Rose" Contender's Costume
@@ -248,7 +248,7 @@ RC_DEFAULT_TOY_LISTS = {
 	[116891] = { Flair = true }, -- "Snowy Owl" Contender's Costume
 	[117550] = { Props = true }, -- Angry Beehive
 	[117569] = { Flair = true, Props = true }, -- Giant Deathweb Egg
-	[117573] = { Props = true }, -- Wayfarer's Bonfire
+	[117573] = { Props = true, Fires = true }, -- Wayfarer's Bonfire
 	[118191] = { Props = true }, -- Archmage Vargoth's Spare Staff
 	[118222] = { Props = true }, -- Spirit of Bashiok
 	[118244] = { Full = true }, -- Iron Buccaneer's Hat
@@ -266,7 +266,7 @@ RC_DEFAULT_TOY_LISTS = {
 	[119134] = { Flair = true }, -- Sargerei Disguise
 	[119144] = { Flair = true }, -- Touch of the Naaru
 	[119145] = { Props = true }, -- Firefury Totem
-	[119160] = { Props = true }, -- Tickle Totem
+	[119160] = { Props = true, Placed = true }, -- Tickle Totem
 	[119163] = { Corpse = true }, -- Soul Inhaler
 	[119178] = { Zone = true }, -- Black Whirlwind
 	[119180] = { Props = true }, -- Goren "Log" Roller
@@ -281,14 +281,14 @@ RC_DEFAULT_TOY_LISTS = {
 	[119421] = { Full = true }, -- Sha'tari Defender's Medallion
 	[119432] = { Incap = true }, -- Botani Camouflage
 	[120276] = { Full = true }, -- Outrider's Bridle Chain
-	[122117] = { Fight = true }, -- Cursed Feather of Ikzan
+	[122117] = { Fight = true, gsdfg = true }, -- Cursed Feather of Ikzan
 	[122119] = { Props = true }, -- Everlasting Darkmoon Firework
 	[122121] = { Incap = true }, -- Darkmoon Gazer
 	[122122] = { Props = true, Incap = true }, -- Darkmoon Tonk Controller
 	[122123] = { Props = true }, -- Darkmoon Ring-Flinger
 	[122126] = { Props = true }, -- Attraction Sign
 	[122129] = { Props = true }, -- Fire-Eater's Vial
-	[122283] = { Fight = true }, -- Rukhmar's Sacred Memory
+	[122283] = { Fight = true, gsdfg = true }, -- Rukhmar's Sacred Memory
 	[122293] = { Flair = true }, -- Trans-Dimensional Bird Whistle
 	[122298] = { Full = true, Flair = true }, -- Bodyguard Miniaturization Device
 	[122674] = { Props = true, Incap = true }, -- S.E.L.F.I.E. Camera MkII
@@ -297,9 +297,9 @@ RC_DEFAULT_TOY_LISTS = {
 	[123851] = { Props = true }, -- Photo B.O.M.B.
 	[126931] = { Props = true }, -- Seafarer's Slidewhistle
 	[127394] = { Fragile = true }, -- Podling Camouflage
-	[127652] = { Props = true }, -- Felflame Campfire
+	[127652] = { Props = true, Fires = true }, -- Felflame Campfire
 	[127655] = { Zone = true }, -- Sassy Imp
-	[127659] = { Fight = true }, -- Ghostly Iron Buccaneer's Hat
+	[127659] = { Fight = true, gsdfg = true }, -- Ghostly Iron Buccaneer's Hat
 	[127666] = { Incap = true }, -- Vial of Red Goo
 	[127668] = { Full = true }, -- Jewel of Hellfire
 	[127669] = { Zone = true }, -- Skull of the Mad Chief
@@ -315,7 +315,7 @@ RC_DEFAULT_TOY_LISTS = {
 	[128310] = { Flair = true, Props = true }, -- Burning Blade
 	[128328] = { Props = true }, -- Skoller's Bag of Squirrel Treats
 	[128471] = { Flair = true }, -- Frostwolf Grunt's Battlegear
-	[128536] = { Props = true }, -- Leylight Brazier
+	[128536] = { Props = true, Fires = true }, -- Leylight Brazier
 	[128636] = { Props = true, Incap = true }, -- Endothermic Blaster
 	[128776] = { Incap = true }, -- Red Wooden Sled
 	[128794] = { Props = true }, -- Sack of Spectral Spiders
@@ -346,7 +346,7 @@ RC_DEFAULT_TOY_LISTS = {
 	[130191] = { Props = true }, -- Trapped Treasure Chest Kit
 	[130199] = { Props = true }, -- Legion Pocket Portal
 	[130209] = { Props = true }, -- Never Ending Toy Chest
-	[130214] = { Props = true }, -- Worn Doll
+	[130214] = { Props = true, Placed = true }, -- Worn Doll
 	[130232] = { Props = true }, -- Moonfeather Statue
 	[130251] = { Props = true }, -- JewelCraft
 	[130254] = { Props = true }, -- Chatterstone
@@ -364,7 +364,7 @@ RC_DEFAULT_TOY_LISTS = {
 	[133998] = { Props = true }, -- Rainbow Generator
 	[134004] = { Flair = true }, -- Noble's Eternal Elementium Signet
 	[134007] = { Flair = true }, -- Eternal Black Diamond Ring
-	[134019] = { Full = true, Flair = true, Props = true }, -- Don Carlos' Famous Hat
+	[134019] = { Full = true, Flair = true, Props = true, Summon = true }, -- Don Carlos' Famous Hat
 	[134020] = { Flair = true }, -- Chef's Hat
 	[134021] = { Props = true }, -- X-52 Rocket Helmet
 	[134022] = { Full = true }, -- Burgy Blackheart's Handsome Hat
@@ -388,7 +388,7 @@ RC_DEFAULT_TOY_LISTS = {
 	[138900] = { Flair = true }, -- Gravil Goldbraid's Famous Sausage Hat
 	[139337] = { Full = true, Flair = true, Props = true }, -- Disposable Winter Veil Suits
 	[139773] = { Zone = true }, -- Emerald Winds
-	[140160] = { Fight = true }, -- Stormforged Vrykul Horn
+	[140160] = { Fight = true, gsdfg = true }, -- Stormforged Vrykul Horn
 	[140192] = { Ports = true }, -- Dalaran Hearthstone
 	[140231] = { Pets = true }, -- Narcissa's Mirror
 	[140309] = { Flair = true, Props = true }, -- Prismatic Bauble
@@ -410,7 +410,7 @@ RC_DEFAULT_TOY_LISTS = {
 	[141879] = { Incap = true }, -- Berglrgl Perrgl Girggrlf
 	[142265] = { Props = true }, -- Big Red Raygun
 	[142341] = { Rafts = true }, -- Love Boat
-	[142452] = { Fight = true }, -- Lingering Wyrmtongue Essence
+	[142452] = { Fight = true, gsdfg = true }, -- Lingering Wyrmtongue Essence
 	[142494] = { Pets = true }, -- Purple Blossom
 	[142495] = { Pets = true }, -- Fake Teeth
 	[142496] = { Pets = true }, -- Dirty Spoon
@@ -442,7 +442,7 @@ RC_DEFAULT_TOY_LISTS = {
 	[147708] = { Props = true, Incap = true }, -- Legion Invasion Simulator
 	[147832] = { Pets = true }, -- Magical Saucer
 	[147838] = { Props = true }, -- Akazamzarak's Spare Hat
-	[147843] = { Fight = true }, -- Sira's Extra Cloak
+	[147843] = { Fight = true, gsdfg = true }, -- Sira's Extra Cloak
 	[147867] = { Props = true }, -- Pilfered Sweeper
 	[150547] = { Flair = true }, -- Jolly Roger
 	[150743] = { Maps = true }, -- Scouting Map: Surviving Kalimdor
@@ -462,7 +462,7 @@ RC_DEFAULT_TOY_LISTS = {
 	[152574] = { Friends = true }, -- Corbyn's Beacon
 	[152982] = { Full = true }, -- Vixx's Chest of Tricks
 	[153004] = { Ports = true }, -- Unstable Portal Emitter
-	[153039] = { Props = true }, -- Crystalline Campfire
+	[153039] = { Props = true, Fires = true }, -- Crystalline Campfire
 	[153124] = { Props = true }, -- Spire of Spite
 	[153126] = { Props = true, Incap = true }, -- Micro-Artillery Controller
 	[153179] = { Flair = true }, -- Blue Conservatory Scroll
@@ -490,7 +490,7 @@ RC_DEFAULT_TOY_LISTS = {
 	[163045] = { Hearth = true }, -- Headless Horseman's Hearthstone
 	[163201] = { Zone = true }, -- Gnoll Targeting Barrel
 	[163210] = { Props = true }, -- Party Totem
-	[163211] = { Props = true, Hearth = true }, -- Akunda's Firesticks
+	[163211] = { Props = true, Fires = true }, -- Akunda's Firesticks
 	[163463] = { Props = true }, -- Dead Ringer
 	[163603] = { Zone = true }, -- Lucille's Handkerchief
 	[163697] = { Pets = true }, -- Laser Pointer
@@ -526,7 +526,7 @@ RC_DEFAULT_TOY_LISTS = {
 	[165676] = { Fragile = true, Flair = true }, -- Green Dragon Tail Costume
 	[165791] = { Flair = true }, -- Worn Cloak
 	[165802] = { Hearth = true }, -- Noble Gardener's Hearthstone
-	[166247] = { Props = true }, -- Citizens Brigade Whistle
+	[166247] = { Props = true, Summon = true }, -- Citizens Brigade Whistle
 	[166308] = { Full = true }, -- For da Blood God!
 	[166461] = { Rafts = true }, -- Gnarlwood Waveboard
 	[166544] = { Fragile = true }, -- Dark Ranger's Spare Cowl
@@ -558,8 +558,8 @@ RC_DEFAULT_TOY_LISTS = {
 	[168016] = { Props = true }, -- Hyper-Compressed Ocean
 	[168123] = { Flair = true }, -- Twitching Eyeball
 	[168667] = { Eng = true }, -- Blingtron 7000
-	[168807] = { Eng = true }, -- Wormhole Generator: Kul Tiras
-	[168808] = { Eng = true }, -- Wormhole Generator: Zandalar
+	[168807] = { Ports = true, Eng = true }, -- Wormhole Generator: Kul Tiras
+	[168808] = { Ports = true, Eng = true }, -- Wormhole Generator: Zandalar
 	[168824] = { Props = true }, -- Ocean Simulator
 	[168907] = { Hearth = true }, -- Holographic Digitalization Hearthstone
 	[169108] = { Props = true, Banner = true }, -- Rustbolt Banner
@@ -587,12 +587,12 @@ RC_DEFAULT_TOY_LISTS = {
 	[172179] = { Hearth = true }, -- Eternal Traveler's Hearthstone
 	[172222] = { Props = true, Incap = true }, -- Crashin' Thrashin' Juggernaught
 	[172223] = { Incap = true }, -- Crashin' Thrashin' Battleship
-	[172924] = { Eng = true }, -- Wormhole Generator: Shadowlands
+	[172924] = { Ports = true, Eng = true }, -- Wormhole Generator: Shadowlands
 	[173727] = { Zone = true }, -- Nomi's Vintage
 	[173984] = { Full = true, Flair = true },
 	[174830] = { Flair = true }, -- Shadowy Disguise
 	[174871] = { Pets = true }, -- Mayhem Mind Melder
-	[174873] = { Fight = true },
+	[174873] = { Fight = true, gsdfg = true },
 	[174874] = { Flair = true }, -- Budget K'thir Disguise
 	[174920] = { Props = true }, -- Coifcurl's Close Shave Kit
 	[174921] = { Friends = true }, -- Void-Touched Skull
@@ -616,7 +616,7 @@ RC_DEFAULT_TOY_LISTS = {
 	[182729] = { Zone = true }, -- Hearty Dragon Plume
 	[182732] = { Full = true, Flair = true },
 	[182773] = { Hearth = true },
-	[182780] = { Props = true },
+	[182780] = { Props = true, Fires = true },
 	[182890] = { Fragile = true, Props = true },
 	[183716] = { Hearth = true },
 	[183847] = { Full = true },
@@ -624,7 +624,7 @@ RC_DEFAULT_TOY_LISTS = {
 	[183876] = { Props = true },
 	[183900] = { Props = true },
 	[183901] = { Props = true }, -- Bonestorm Top
-	[183903] = { Fight = true },
+	[183903] = { Fight = true, gsdfg = true },
 	[183986] = { Flair = true, Props = true }, -- Bondable Sinstone
 	[183988] = { Flair = true, Props = true }, -- Bondable Val'kyr Diadem
 	[183989] = { Incap = true },
@@ -636,14 +636,14 @@ RC_DEFAULT_TOY_LISTS = {
 	[184318] = { Props = true },
 	[184353] = { Hearth = true },
 	[184396] = { Props = true },
-	[184404] = { Props = true },
+	[184404] = { Props = true, Fires = true },
 	[184410] = { Props = true },
 	[184413] = { Props = true },
 	[184415] = { Props = true },
 	[184418] = { Props = true },
 	[184449] = { Pets = true },
 	[184476] = { Props = true },
-	[184487] = { Props = true },
+	[184487] = { Props = true }, -- Gormling in a Bag
 	[184489] = { Incap = true },
 	[184490] = { Flair = true, Props = true },
 	[184495] = { Props = true, Incap = true },
@@ -696,7 +696,7 @@ RC_DEFAULT_TOY_LISTS = {
 	[190237] = { Hearth = true },
 	[190238] = { Props = true },
 	[190333] = { Props = true },
-	[190457] = { Fight = true }, -- Protopological Cube
+	[190457] = { Fight = true, gsdfg = true }, -- Protopological Cube
 	[190734] = { Props = true },
 	[190754] = { Props = true },
 	[190853] = { Props = true },
@@ -723,12 +723,12 @@ RC_DEFAULT_TOY_LISTS = {
 	[197986] = { Flair = true }, -- Murglasses
 	[198039] = { Props = true }, -- Rock of Appreciation
 	[198090] = { Incap = true }, -- Jar of Excess Slime
-	[198156] = { Eng = true }, -- Wyrmhole Generator: Dragon Isles
+	[198156] = { Ports = true, Eng = true }, -- Wyrmhole Generator: Dragon Isles
 	[198173] = { Full = true, Props = true }, -- Atomic Recalibrator
 	[198206] = { Props = true }, -- Environmental Emulator
 	[198227] = { Flair = true }, -- Giggle Goggles
 	[198264] = { Props = true }, -- Centralized Precipitation Emitter
-	[198402] = { Props = true }, -- Maruuk Cooking Pot
+	[198402] = { Props = true, Fires = true }, -- Maruuk Cooking Pot
 	[198409] = { Incap = true }, -- Personal Shell
 	[198428] = { Rafts = true }, -- Tuskarr Dinghy
 	[198474] = { Incap = true }, -- Artist's Easel
@@ -751,7 +751,7 @@ RC_DEFAULT_TOY_LISTS = {
 	[199770] = { Props = true, Banner = true }, -- Bronze Dragon Banner
 	[199771] = { Props = true, Banner = true }, -- Green Dragon Banner
 	[199830] = { Props = true }, -- Tuskarr Training Dummy
-	[199892] = { Props = true }, -- Tuskarr Traveling Soup Pot
+	[199892] = { Props = true, Fires = true }, -- Tuskarr Traveling Soup Pot
 	[199894] = { Props = true }, -- Fisherman's Folly
 	[199896] = { Props = true }, -- Rubbery Fish Head
 	[199897] = { Props = true }, -- Blue-Covered Beanbag
@@ -759,7 +759,7 @@ RC_DEFAULT_TOY_LISTS = {
 	[199900] = { Props = true }, -- Secondhand Survey Tools
 	[199902] = { Flair = true }, -- Wayfinder's Compass
 	[200116] = { Zone = true }, -- Everlasting Horn of Lavaswimming
-	[200148] = { Props = true }, -- A Collection of Me
+	[200148] = { Props = true, Summon = true }, -- A Collection of Me
 	[200160] = { Props = true }, -- Notfar's Favorite Food
 	[200178] = { Fragile = true }, -- Infected Ichor
 	[200198] = { Incap = true }, -- Primalist Prison
@@ -771,10 +771,10 @@ RC_DEFAULT_TOY_LISTS = {
 	[200628] = { Props = true }, -- Somewhat-Stabilized Arcana
 	[200630] = { Hearth = true }, -- Ohn'ir Windsage's Hearthstone
 	[200631] = { Props = true }, -- Happy Tuskarr Palooza
-	[200636] = { Fight = true }, -- Primal Invocation Quintessence
+	[200636] = { Fight = true, gsdfg = true }, -- Primal Invocation Quintessence
 	[200640] = { Props = true }, -- Obsidian Egg Clutch
 	[200707] = { Flair = true, Props = true }, -- Armoire of Endless Cloaks
-	[200857] = { Fight = true }, -- Talisman of Sargha
+	[200857] = { Fight = true, gsdfg = true }, -- Talisman of Sargha
 	[200869] = { Props = true }, -- Ohn Lite Branded Horn
 	[200878] = { Props = true, Incap = true }, -- Wheeled Floaty Boaty Controller
 	[200926] = { Incap = true }, -- Compendium of Love
@@ -790,7 +790,7 @@ RC_DEFAULT_TOY_LISTS = {
 	[202022] = { Props = true }, -- Yennu's Kite
 	[202042] = { Flair = true, Props = true }, -- Aquatic Shades
 	[202207] = { Lures = true }, -- Reusable Oversized Bobber
-	[202253] = { Fight = true }, -- Primal Stave of Claw and Fur
+	[202253] = { Fight = true, gsdfg = true }, -- Primal Stave of Claw and Fur
 	[202261] = { Props = true }, -- Warcraft Rumble Toy: Sneed
 	[202283] = { Flair = true }, -- Reading Glasses
 	[202309] = { Props = true }, -- Defective Doomsday Device
@@ -803,7 +803,7 @@ RC_DEFAULT_TOY_LISTS = {
 	[202865] = { Props = true }, -- Warcraft Rumble Toy: Whelp Egg
 	[203725] = { Props = true }, -- Display of Strength
 	[203734] = { Incap = true }, -- Snow Blanket
-	[203757] = { Props = true }, -- Brazier of Madness
+	[203757] = { Props = true, Fires = true }, -- Brazier of Madness
 	[203852] = { Fragile = true }, -- Spore-Bound Essence
 	[204170] = { Banner = true }, -- Clan Banner
 	[204220] = { Fragile = true, Props = true }, -- Hraxian's Unbreakable Will
@@ -821,7 +821,7 @@ RC_DEFAULT_TOY_LISTS = {
 	[205463] = { Props = true }, -- Molten Lava Ball
 	[205688] = { Flair = true, Props = true }, -- Glutinous Glitterscale Glob
 	[205796] = { Props = true, Incap = true }, -- Molten Lava Pack
-	[205904] = { Fight = true }, -- Vibrant Clacking Claw
+	[205904] = { Fight = true, gsdfg = true }, -- Vibrant Clacking Claw
 	[205908] = { Props = true }, -- Inherited Wisdom of Senegos
 	[205963] = { Props = true }, -- Sniffin' Salts
 	[206008] = { Props = true, Banner = true }, -- Nightmare Banner
@@ -834,7 +834,6 @@ RC_DEFAULT_TOY_LISTS = {
 	[206696] = { Flair = true }, -- Tricked-Out Thinking Cap
 	[206993] = { Full = true, Flair = true }, -- Investi-gator's Pocketwatch
 	[207092] = { Props = true }, -- Portable Party Platter
-	[207099] = { Props = true }, -- Tiny Box of Tiny Rocks
 	[207730] = { Flair = true }, -- Idol of Ohn'ahra
 	[208058] = { Props = true }, -- Minute Glass
 	[208092] = { Props = true }, -- Torch of Pyrreth
@@ -849,7 +848,6 @@ RC_DEFAULT_TOY_LISTS = {
 	[208825] = { Props = true }, -- Junior Timekeeper's Racing Belt
 	[208883] = { Incap = true }, -- Sandbox Storm Gryphon
 	[209035] = { Hearth = true }, -- Hearthstone of the Flame
-	[209052] = { Props = true }, -- Brew Barrel
 	[209859] = { Props = true }, -- Festive Trans-Dimensional Bird Whistle
 	[209944] = { Props = true }, -- Friendsurge Defenders
 	[210411] = { Props = true }, -- Fast Growing Seed
@@ -878,32 +876,32 @@ RC_DEFAULT_TOY_LISTS = {
 	[218308] = { Props = true }, -- Winter Veil Cracker
 	[218310] = { Props = true }, -- Box of Puntables
 	[219387] = { Props = true }, -- Barrel of Fireworks
-	[219403] = { Props = true }, -- Stonebound Lantern
+	[219403] = { Props = true, Fires = true }, -- Stonebound Lantern
 	[220692] = { Props = true, Incap = true }, -- X-treme Water Blaster Display
 	[220777] = { Flair = true, Props = true }, -- Cherry Blossom Trail
 	[221962] = { Fragile = true, Incap = true }, -- Defective Escape Pod
 	[221964] = { Fragile = true, Props = true }, -- Filmless Camera
-	[221966] = { Eng = true }, -- Wormhole Generator: Khaz Algar
+	[221966] = { Ports = true, Eng = true }, -- Wormhole Generator: Khaz Algar
 	[223146] = { Props = true }, -- Satchel of Stormborn Seeds
 	[223312] = { Friends = true }, -- Trusty Hat
 	[224192] = { Fragile = true, Incap = true }, -- Practice Ravager
 	[224251] = { Props = true },
 	[224552] = { Props = true }, -- Cave Spelunker's Torch
 	[224554] = { Fragile = true, Flair = true },
-	[224643] = { Pets = true },
+	[224643] = { Pets = true, Fires = true },
 	[224783] = { Full = true, Flair = true, Props = true }, -- Sovereign's Finery Chest
 	[225347] = { Props = true },
 	[225547] = { Flair = true }, -- Toxic Victory
 	[225556] = { Props = true },
-	[225641] = { Fight = true },
+	[225641] = { Fight = true, gsdfg = true },
 	[225659] = { Fragile = true, Incap = true },
-	[225910] = { Fight = true }, -- Pileus Delight
+	[225910] = { Fight = true, gsdfg = true }, -- Pileus Delight
 	[225969] = { Corpse = true },
 	[226191] = { Pets = true },
 	[226373] = { Full = true },
 	[228413] = { Flair = true, Props = true }, -- Lampyridae Lure
 	[228698] = { Props = true, Incap = true },
-	[228705] = { Fight = true },
+	[228705] = { Fight = true, gsdfg = true },
 	[228706] = { Incap = true },
 	[228707] = { Props = true, Incap = true },
 	[228789] = { Flair = true }, -- Coldflame Ring
@@ -915,14 +913,14 @@ RC_DEFAULT_TOY_LISTS = {
 	[230850] = { Ports = true }, -- Delve-O-Bot 7001
 	[230924] = { Props = true }, -- Spotlight Materializer 1000
 	[231064] = { Zone = true }, -- Throwaway Gangster Disguise
-	[233202] = { Fight = true },
+	[233202] = { Fight = true, gsdfg = true },
 	[233486] = { Props = true }, -- Hallowfall Supply Cache
 	[234473] = { Incap = true }, -- Soweezi's Comfy Lawn Chair
 	[234950] = { Full = true, Props = true },
 	[234951] = { Flair = true, Props = true }, -- Uncracked Cold Ones
 	[235015] = { Props = true }, -- Awakened Supply Crate
 	[235016] = { Hearth = true },
-	[235017] = { Fight = true },
+	[235017] = { Fight = true, gsdfg = true },
 	[235041] = { Flair = true }, -- Cyrce's Circlet
 	[235050] = { Props = true }, -- Desk-in-a-Box
 	[235220] = { Fragile = true, Flair = true }, -- Fireworks Hat
@@ -967,7 +965,7 @@ RC_DEFAULT_TOY_LISTS = {
 	[246907] = { Flair = true, Props = true },
 	[246908] = { Flair = true, Props = true },
 	[249468] = { Incap = true }, -- Twilight's Blade Top Secret Strategy Training Guide
-	[249713] = { Fight = true }, -- Cartel Transmorpher
+	[249713] = { Fight = true, gsdfg = true }, -- Cartel Transmorpher
 	[250319] = { Flair = true },
 	[250722] = { Props = true },
 	[250974] = { Fragile = true, Flair = true },
@@ -1001,6 +999,6 @@ RC_DEFAULT_TOY_LISTS = {
 	[267139] = { Incap = true },
 	[267323] = { Incap = true }, -- Troll Scroll of Rainbow Roll
 	[267456] = { Flair = true, Props = true },
-	[268717] = { Fight = true },
+	[268717] = { Fight = true, gsdfg = true },
 	[272287] = { Props = true, Incap = true },
 }
