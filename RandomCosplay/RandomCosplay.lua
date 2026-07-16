@@ -702,9 +702,15 @@ function RebuildTagRail()
 	if not rcConfigMode and not IsSetHidden("Any") then
 		AddEntry("Any", false)
 	end
-	for _, tag in ipairs(GetCustomTags()) do
-		if not IsSetHidden(tag) then
-			AddEntry(tag, true)
+	-- Custom sets are hidden entirely in config mode -- that's for
+	-- curating shipped defaults, and custom sets never ship (they're
+	-- excluded from the export too), so showing them here only invites
+	-- mixing the two up --
+	if not rcConfigMode then
+		for _, tag in ipairs(GetCustomTags()) do
+			if not IsSetHidden(tag) then
+				AddEntry(tag, true)
+			end
 		end
 	end
 	if rcConfigMode then
@@ -1247,29 +1253,31 @@ StaticPopupDialogs["RANDOMCOSPLAY_DELETE_TAG"] = {
 }
 
 -- Right-click menu on a toy cell: the user's custom sets as checkboxes
--- plus "New set..."; in config mode the shipped set assignments appear
--- too (they're locked otherwise) --
+-- plus "New set...". Config mode swaps this out for the shipped set
+-- assignments instead (locked otherwise) -- custom sets are hidden
+-- there entirely, matching the config-mode rail, so the two never get
+-- mixed up while curating defaults --
 function OpenToyTagMenu(cellButton)
 	local toyID = cellButton.toyID
 	local toy = rcToysByID[toyID]
 	MenuUtil.CreateContextMenu(cellButton, function(owner, rootDescription)
 		rootDescription:CreateTitle(toy and toy.name or "Toy")
-		for _, tag in ipairs(GetCustomTags()) do
-			rootDescription:CreateCheckbox(CustomSetLabel(tag),
-				function() return ToyHasTag(toyID, tag) end,
-				function() ToggleCustomToyTag(toyID, tag) end)
-		end
-		rootDescription:CreateButton("New set...", function()
-			StaticPopup_Show("RANDOMCOSPLAY_NEW_TAG", nil, nil, {toyID = toyID})
-		end)
 		if rcConfigMode then
-			rootDescription:CreateDivider()
 			rootDescription:CreateTitle("Default sets")
 			for _, tag in ipairs(RC_DEFAULT_TAGS) do
 				rootDescription:CreateCheckbox(tag,
 					function() return ToyHasTag(toyID, tag) end,
 					function() ToggleShippedToyTag(toyID, tag) end)
 			end
+		else
+			for _, tag in ipairs(GetCustomTags()) do
+				rootDescription:CreateCheckbox(CustomSetLabel(tag),
+					function() return ToyHasTag(toyID, tag) end,
+					function() ToggleCustomToyTag(toyID, tag) end)
+			end
+			rootDescription:CreateButton("New set...", function()
+				StaticPopup_Show("RANDOMCOSPLAY_NEW_TAG", nil, nil, {toyID = toyID})
+			end)
 		end
 	end)
 end
@@ -2009,7 +2017,7 @@ local rcExportHint = rcExportWindow:CreateFontString(nil, "OVERLAY", "GameFontHi
 rcExportHint:SetPoint("TOPLEFT", 12, -30)
 rcExportHint:SetPoint("RIGHT", -12, 0)
 rcExportHint:SetJustifyH("LEFT")
-rcExportHint:SetText("Ctrl+A to select, Ctrl+C to copy -- paste the RC_DEFAULT_TOY_LISTS table over the one in RandomCosplayDefaults.lua, and the RC_DEFAULT_TAGS table over the one in RandomCosplay.lua (give new sets a CATEGORY_DESCRIPTIONS blurb), then /reload. Custom sets on this account are exported as shipped sets -- delete any line that shouldn't ship.")
+rcExportHint:SetText("Ctrl+A to select, Ctrl+C to copy -- paste the RC_DEFAULT_TOY_LISTS table over the one in RandomCosplayDefaults.lua, and the RC_DEFAULT_TAGS table over the one in RandomCosplay.lua (give new sets a CATEGORY_DESCRIPTIONS blurb), then /reload. Only shipped sets are exported -- custom sets are excluded.")
 
 local rcExportScroll = CreateFrame("ScrollFrame", nil, rcExportWindow, "UIPanelScrollFrameTemplate")
 rcExportScroll:SetPoint("TOPLEFT", 12, -50)
@@ -2044,15 +2052,12 @@ local function TagKeyForExport(tag)
 end
 
 local function BuildDefaultsExportString()
-	-- Shipped tags plus every custom tag on this (dev) account -- which
-	-- is exactly how a tag gets promoted to shipped: curate it as a
-	-- custom tag in config mode, export, paste. A name that shouldn't
-	-- ship just gets deleted from the pasted output --
+	-- Shipped tags only -- custom sets are deliberately excluded so they
+	-- never bleed into the shipped defaults blob (they're also hidden
+	-- from config mode entirely). Promoting a set to shipped is now a
+	-- manual step: add its name to RC_DEFAULT_TAGS by hand --
 	local exportTags = {}
 	for _, tag in ipairs(RC_DEFAULT_TAGS) do
-		table.insert(exportTags, tag)
-	end
-	for _, tag in ipairs(GetCustomTags()) do
 		table.insert(exportTags, tag)
 	end
 
@@ -2150,10 +2155,10 @@ rcListener:SetScript("OnEvent", function(self, event, arg1)
 		rcSettings = rcSettings or {}
 		rcSettings.categoryEnabled = rcSettings.categoryEnabled or {}
 		rcSettings.customTags = rcSettings.customTags or {}
-		-- A custom tag promoted into RC_DEFAULT_TAGS (the dev workflow:
-		-- curate as custom in config mode, export, paste) stops being
-		-- listed as custom here -- its per-toy data lives under the same
-		-- name either way, so nothing else needs to move --
+		-- A custom set whose name a dev later added to RC_DEFAULT_TAGS
+		-- (manual promotion to shipped) stops being listed as custom
+		-- here -- its per-toy data lives under the same name either way,
+		-- so nothing else needs to move --
 		for i = #rcSettings.customTags, 1, -1 do
 			if RESERVED_TAG_NAMES[rcSettings.customTags[i]:lower()] then
 				table.remove(rcSettings.customTags, i)
