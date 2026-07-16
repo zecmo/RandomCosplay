@@ -2,21 +2,26 @@ local addon = ...
 
 local rcDebug = false
 
--- true : the Toys tab grid shows every toy, so you can curate/toggle freely.
--- false: the grid only shows toys already checked into the selected
---        category -- i.e. the list you've settled on, for reviewing or
---        pruning. Unchecking one still removes it from that category
---        (and it disappears from view, since it's no longer in the list).
+-- true : curating shipped defaults. The grid's checkbox toggles LIST
+--        membership rather than pool/active state, and filters to
+--        whatever set is selected same as normal mode -- select All
+--        (its list is forced true for every toy) to browse the full
+--        collection and check new toys into a category; select any
+--        other set to review/prune just what's already in its list.
+-- false: normal use. The grid's checkbox toggles pool/active state,
+--        filtered to toys already checked into the selected category
+--        -- i.e. the list you've settled on. Unchecking one still
+--        removes it from that category (and it disappears from view,
+--        since it's no longer in the list).
 local rcConfigMode = false
 
 --------------------------------------------------------------------
 -- Macro Categories
 --   The original shipped sets. Any set can maintain a macro now, so
 --   this list's remaining jobs are save-file migration and seeding the
---   defaults for a fresh install. ["Any" -- the derived grab-bag set --
---   was retired; a future "sets inheriting from other sets" feature
---   may bring the idea back. ADDON_LOADED clears its leftovers from
---   older saves.]
+--   defaults for a fresh install. ["Any" the derived grab-bag pseudo-set
+--   lives outside this list, like "All" -- see GetAnyToyIds -- since
+--   neither ever stores per-toy list/pool data of its own.]
 --------------------------------------------------------------------
 
 local CATEGORIES = {"Full", "Fight", "Fragile", "Flair", "Props", "Incap", "All"}
@@ -32,6 +37,7 @@ local CATEGORY_DESCRIPTIONS = {
 	Props = "Stuff - Carried/placed items, summons, other effects",
 	Incap = "Risky - Toys that incapacitate or cause loss of control",
 	All = "Everything - Customize every toy you have in your collection!",
+	Any = "Grab Bag - Auto-pools from every set currently maintaining a macro",
 
 	-- Placeholder blurbs for the newer shipped tags -- edit freely --
 	Ports = "Portals - Teleports and ways to get somewhere else",
@@ -131,12 +137,11 @@ RC_DEFAULT_TAGS = {
 -- -- ValidateDefaultSetGroups (right after this table) warns on load if
 -- one's missing, duplicated, or misspelled --
 local DEFAULT_SET_GROUPS = {
-	{header = "Behavior", tags = {"Full", "Fight", "Fragile", "Incap"}},
-	{header = "Look", tags = {"Flair", "Props", "Placed", "Banner"}},
-	{header = "Travel", tags = {"Ports", "Hearth", "Rafts", "Maps", "Zone"}},
-	{header = "Utility/Social", tags = {"Summon", "Mail", "Friends", "Fires"}},
-	{header = "Flavor", tags = {"Pets", "Corpse"}},
-	{header = "Misc", tags = {"Lures", "Eng"}},
+	{header = "Cosplay", tags = {"Full", "Fight", "Flair", "Fragile", "Props", "Placed"}},
+	{header = "Needs Target", tags = {"Friends", "Pets", "Corpse"}},
+	{header = "Professions", tags = {"Lures", "Eng", "Fires"}},
+	{header = "Travel", tags = {"Hearth", "Ports", "Rafts" }},
+	{header = "Special", tags = {"Mail", "Summon", "Incap", "Zone", "Maps", "Banner" }},
 }
 
 local function ValidateDefaultSetGroups()
@@ -164,16 +169,17 @@ ValidateDefaultSetGroups()
 -- The rail's shipped entries: All (empty filter), then the shipped tags
 -- from RC_DEFAULT_TAGS, then Untagged (complement filter). Custom tags
 -- follow at runtime.
-local RAIL_TAGS = {"All"}
+local RAIL_TAGS = {"All", "Any"}
 for _, tag in ipairs(RC_DEFAULT_TAGS) do
 	table.insert(RAIL_TAGS, tag)
 end
 table.insert(RAIL_TAGS, UNTAGGED)
 
 -- Sets visible in the rail on a fresh install (or the first load after
--- the Sets filter menu shipped): the pre-tag-expansion lineup. Every
+-- the Sets filter menu shipped). All and No Set stay visible as core
+-- navigation; Any starts hidden like every other shipped set. Every
 -- other shipped set starts hidden until checked in the Sets menu --
-local DEFAULT_VISIBLE_SETS = {"All", "Full", "Fight", "Fragile", "Flair", "Props", "Incap", UNTAGGED}
+local DEFAULT_VISIBLE_SETS = {"All", "Full", "Fight", "Flair", "Friends", "Fires", "Lures", "Hearth", "Mail", UNTAGGED}
 
 -- Names a custom tag can never take: every shipped category and rail
 -- pseudo-entry, plus the historical names in CATEGORY_RENAMES --
@@ -183,7 +189,6 @@ local RESERVED_TAG_NAMES = {}
 for _, cat in ipairs(CATEGORIES) do RESERVED_TAG_NAMES[cat:lower()] = true end
 for _, tag in ipairs(RAIL_TAGS) do RESERVED_TAG_NAMES[tag:lower()] = true end
 for oldName in pairs(CATEGORY_RENAMES) do RESERVED_TAG_NAMES[oldName:lower()] = true end
-RESERVED_TAG_NAMES["any"] = true -- retired derived set; old saves may still know it
 
 --------------------------------------------------------------------
 -- Toys can only be used through a button click, so each set with a
@@ -394,10 +399,24 @@ rcContent.Thanks:SetText("For all my collection completionists <3 \n zecmo - Run
 rcContent.Thanks:SetFont("Fonts\\FRIZQT__.TTF", 9)
 rcContent.Thanks:SetJustifyH("RIGHT")
 
+-- Jumps straight to the Blizzard macro panel, for editing the macros
+-- this addon maintains --
+local rcMacrosButton = CreateFrame("Button", nil, rcContent, "UIPanelButtonTemplate")
+rcMacrosButton:SetSize(100, 22)
+rcMacrosButton:SetPoint("TOPRIGHT", -10, -10)
+rcMacrosButton:SetText("Macros")
+rcMacrosButton:SetScript("OnClick", function()
+	if MacroFrame and MacroFrame:IsShown() then
+		HideUIPanel(MacroFrame)
+	else
+		SlashCmdList["MACRO"]("")
+	end
+end)
+
 -- Jumps straight to the Blizzard Toy Box, for cross-checking toys --
 local rcToyBoxButton = CreateFrame("Button", nil, rcContent, "UIPanelButtonTemplate")
 rcToyBoxButton:SetSize(150, 22)
-rcToyBoxButton:SetPoint("TOPRIGHT", -10, -10)
+rcToyBoxButton:SetPoint("TOPRIGHT", rcMacrosButton, "TOPLEFT", -8, 0)
 rcToyBoxButton:SetText("Toy Collection")
 rcToyBoxButton:SetScript("OnClick", function()
 	ToggleCollectionsJournal(3) -- Collections Journal tab order: Mounts, Pets, Toys, Heirlooms
@@ -459,12 +478,46 @@ local function GetCustomTags()
 	return (rcSettings and rcSettings.customTags) or {}
 end
 
+-- Rail display order for shipped sets, recency-ordered (see
+-- ToggleSetVisibility) rather than RC_DEFAULT_TAGS' fixed catalog
+-- order. Falls back to that catalog order before saved variables load
+-- (RebuildTagRail runs once at file-load time, before ADDON_LOADED) --
+local function GetShippedOrder()
+	return (rcSettings and rcSettings.shippedOrder) or RC_DEFAULT_TAGS
+end
+
 -- Custom sets render in Okabe-Ito "sky blue" (colorblind-safe cyan)
 -- everywhere they're listed, distinguishing them from shipped sets.
 -- Done as an inline color escape so buttons/menus that swap font
 -- objects on hover can't clobber it --
 local function CustomSetLabel(tag)
 	return "|cff56B4E9" .. tag .. "|r"
+end
+
+-- All and Any (the two derived pseudo-sets) render in the same gold
+-- used throughout the default UI, in the rail only -- NORMAL_FONT_COLOR
+-- is that "yellow used everywhere" (button text, titles, etc.) --
+local function PseudoSetLabel(tag)
+	return NORMAL_FONT_COLOR:WrapTextInColorCode(tag)
+end
+
+local function IsShippedTag(tag)
+	for _, t in ipairs(RC_DEFAULT_TAGS) do
+		if t == tag then return true end
+	end
+	return false
+end
+
+-- Removes tag from list if present, then appends it -- used to send a
+-- just-toggled-on set to the bottom of its list (recency ordering) --
+local function MoveTagToEnd(list, tag)
+	for i, t in ipairs(list) do
+		if t == tag then
+			table.remove(list, i)
+			break
+		end
+	end
+	table.insert(list, tag)
 end
 
 -- Left rail --
@@ -619,27 +672,54 @@ function RebuildTagRail()
 		shown = shown + 1
 		local b = GetOrCreateRailButton(shown)
 		b.tagName, b.isCustom = tag, isCustom
-		b:SetText(isCustom and CustomSetLabel(tag) or tag)
+		local label = tag
+		if isCustom then
+			label = CustomSetLabel(tag)
+		elseif tag == "All" or tag == "Any" then
+			label = PseudoSetLabel(tag)
+		end
+		b:SetText(label)
 		ConfigureRailMacroCheck(b)
 		b:Show()
 		rcRailButtonByTag[tag] = b
 	end
-	-- Display order: All leads (hidden while curating shipped defaults --
-	-- SyncNewToysIntoOptions forces its list = true, nothing to curate),
-	-- the user's custom sets next, then the shipped sets, with the No Set
-	-- filter view closing the list --
-	if not rcConfigMode and not IsSetHidden("All") then
+	-- Display order: All and Any lead, pinned. All stays available in
+	-- config mode too -- its list is forced true by SyncNewToysIntoOptions,
+	-- so it's the "browse everything, check new toys into a category"
+	-- escape hatch while curating (see ReflowToyGrid). Any stays hidden
+	-- in config mode -- it's fully derived, nothing of its own to curate.
+	-- Then the user's custom sets, then the shipped sets, with the No Set
+	-- filter view closing the list. Custom and shipped sets are ordered
+	-- by rcSettings.customTags/shippedOrder rather than a fixed catalog
+	-- order -- toggling one on (via the Sets menu) sends it to the
+	-- bottom of its list, so recently re-enabled sets don't reshuffle
+	-- ones you already rely on. Config mode ignores the recency order and
+	-- shows every shipped set in RC_DEFAULT_TAGS' fixed order -- curating
+	-- defaults needs every one of them reachable regardless of recency --
+	if not IsSetHidden("All") then
 		AddEntry("All", false)
+	end
+	if not rcConfigMode and not IsSetHidden("Any") then
+		AddEntry("Any", false)
 	end
 	for _, tag in ipairs(GetCustomTags()) do
 		if not IsSetHidden(tag) then
 			AddEntry(tag, true)
 		end
 	end
-	for _, tag in ipairs(RAIL_TAGS) do
-		if tag ~= "All" and not IsSetHidden(tag) then
+	if rcConfigMode then
+		for _, tag in ipairs(RC_DEFAULT_TAGS) do
 			AddEntry(tag, false)
 		end
+	else
+		for _, tag in ipairs(GetShippedOrder()) do
+			if not IsSetHidden(tag) then
+				AddEntry(tag, false)
+			end
+		end
+	end
+	if not IsSetHidden(UNTAGGED) then
+		AddEntry(UNTAGGED, false)
 	end
 	for i = shown + 1, #rcRailButtons do
 		rcRailButtons[i]:Hide()
@@ -660,9 +740,27 @@ end
 
 local function ToggleSetVisibility(tag)
 	if rcSettings.hiddenSets[tag] then
+		-- Coming back into use: recency sends it to the bottom of its
+		-- list (shipped or custom). All/Any/No Set are pinned -- neither
+		-- list owns them, so nothing to reorder --
 		rcSettings.hiddenSets[tag] = nil
+		if IsShippedTag(tag) then
+			MoveTagToEnd(rcSettings.shippedOrder, tag)
+		elseif tag ~= "All" and tag ~= "Any" and tag ~= UNTAGGED then
+			MoveTagToEnd(rcSettings.customTags, tag)
+		end
 	else
 		rcSettings.hiddenSets[tag] = true
+		if IsShippedTag(tag) then
+			-- Drop from the order too, so a later re-show is judged
+			-- fresh (bottom again), not wherever it used to sit --
+			for i, t in ipairs(rcSettings.shippedOrder) do
+				if t == tag then
+					table.remove(rcSettings.shippedOrder, i)
+					break
+				end
+			end
+		end
 		-- Hidden means fully off: an out-of-use set keeps no macro --
 		if rcSettings.categoryEnabled[tag] then
 			rcSettings.categoryEnabled[tag] = false
@@ -676,8 +774,8 @@ end
 
 rcSetsButton:SetScript("OnClick", function(self)
 	local menu = MenuUtil.CreateContextMenu(self, function(owner, rootDescription)
-		local function AddEntry(tag, label)
-			rootDescription:CreateCheckbox(label or tag,
+		local function AddEntry(parent, tag, label)
+			parent:CreateCheckbox(label or tag,
 				function() return not rcSettings.hiddenSets[tag] end,
 				function() ToggleSetVisibility(tag) end)
 		end
@@ -686,24 +784,31 @@ rcSetsButton:SetScript("OnClick", function(self)
 			StaticPopup_Show("RANDOMCOSPLAY_NEW_TAG")
 		end)
 		rootDescription:CreateDivider()
-		-- Custom sets lead, mirroring the rail's display order --
+		-- The three pseudo/filter views, ungrouped -- All and Any are
+		-- both fully derived, No Set is the complement filter --
+		AddEntry(rootDescription, "All")
+		AddEntry(rootDescription, "Any")
+		AddEntry(rootDescription, UNTAGGED)
+		rootDescription:CreateDivider()
+		-- Custom sets next, mirroring the rail's display order --
 		local customTags = GetCustomTags()
 		if #customTags > 0 then
 			rootDescription:CreateTitle("Custom Sets")
 			for _, tag in ipairs(customTags) do
-				AddEntry(tag, CustomSetLabel(tag))
+				AddEntry(rootDescription, tag, CustomSetLabel(tag))
 			end
 			rootDescription:CreateDivider()
 		end
 		rootDescription:CreateTitle("Default Sets")
-		AddEntry("All")
+		-- Checkbox rows have no real indent of their own, so each group
+		-- is a genuine submenu instead of a flat title + rows -- its
+		-- members fly out properly nested under the group name --
 		for _, group in ipairs(DEFAULT_SET_GROUPS) do
-			rootDescription:CreateTitle(group.header)
+			local groupMenu = rootDescription:CreateButton(group.header)
 			for _, tag in ipairs(group.tags) do
-				AddEntry(tag)
+				AddEntry(groupMenu, tag)
 			end
 		end
-		AddEntry(UNTAGGED)
 	end)
 	-- Anchor the popup's top-left to the button's top-right, rather than
 	-- wherever the Menu system's default context-menu placement lands --
@@ -766,10 +871,50 @@ local function ToyIsUntagged(opt)
 	return true
 end
 
+-- "Any" is the modern rebirth of the old grab-bag idea: instead of a
+-- hardcoded four categories, it unions whichever sets -- All, shipped,
+-- or custom -- currently maintain a macro (categoryEnabled), pulling in
+-- a toy the moment any one of its enabled sets has it pooled. Fully
+-- derived, like "All", so there's nothing of its own to store or
+-- curate --
+local function IsToyInAny(opt)
+	if not opt then return false end
+	if rcSettings.categoryEnabled["All"] then
+		local e = opt["All"]
+		if e and e.list and e.pool then return true end
+	end
+	for _, tag in ipairs(RC_DEFAULT_TAGS) do
+		if rcSettings.categoryEnabled[tag] then
+			local e = opt[tag]
+			if e and e.list and e.pool then return true end
+		end
+	end
+	for _, tag in ipairs(GetCustomTags()) do
+		if rcSettings.categoryEnabled[tag] then
+			local e = opt[tag]
+			if e and e.list and e.pool then return true end
+		end
+	end
+	return false
+end
+
+local function GetAnyToyIds()
+	local ids = {}
+	for i = 1, #rcToys do
+		local data = rcToys[i]
+		if data.owned and PlayerHasToy(data.id) and C_ToyBox.IsToyUsable(data.id) ~= false
+				and IsToyInAny(rcOptions[data.id]) then
+			table.insert(ids, data.id)
+		end
+	end
+	return ids
+end
+
 -- Hover tooltip for a rail entry: set name, its CATEGORY_DESCRIPTIONS
--- blurb (shipped sets only -- custom sets have no description), and
--- how many toys are currently selected (pool-active) in it. "No Set"
--- has no pool -- it just reports how many toys match the filter --
+-- blurb (shipped sets only -- custom sets have no description), and an
+-- "active/total toys active" count (e.g. "12/18") -- total in green for
+-- a shipped set with nothing left uncollected. "No Set" and "Any" have
+-- no list of their own, so they keep a plain single-number count --
 function ShowRailTagTooltip(railButton)
 	local tag = railButton.tagName
 	GameTooltip:SetOwner(railButton, "ANCHOR_NONE")
@@ -782,24 +927,65 @@ function ShowRailTagTooltip(railButton)
 	if desc and desc ~= "" then
 		GameTooltip:AddLine(desc, 1, 1, 1, true)
 	end
-	local count = 0
-	for i = 1, #rcToys do
-		local data = rcToys[i]
-		if data.owned then
-			if tag == UNTAGGED then
-				if ToyIsUntagged(rcOptions[data.id]) then count = count + 1 end
-			else
-				local opt = rcOptions[data.id]
-				local entry = opt and opt[tag]
-				if entry and entry.list and entry.pool then count = count + 1 end
-			end
-		end
-	end
 	local countText
 	if tag == UNTAGGED then
+		local count = 0
+		for i = 1, #rcToys do
+			local data = rcToys[i]
+			if data.owned and ToyIsUntagged(rcOptions[data.id]) then count = count + 1 end
+		end
 		countText = count == 1 and "1 toy" or (count .. " toys")
-	else
+	elseif tag == "Any" then
+		local count = 0
+		for i = 1, #rcToys do
+			local data = rcToys[i]
+			if data.owned and IsToyInAny(rcOptions[data.id]) then count = count + 1 end
+		end
 		countText = count == 1 and "1 toy selected" or (count .. " toys selected")
+	else
+		-- "Active" is owned toys pooled into rotation -- always scoped to
+		-- rcToys/rcOptions, the live per-toy state --
+		local active = 0
+		for i = 1, #rcToys do
+			local data = rcToys[i]
+			if data.owned then
+				local opt = rcOptions[data.id]
+				local entry = opt and opt[tag]
+				if entry and entry.list and entry.pool then active = active + 1 end
+			end
+		end
+		-- "Total" is every toy in the set's list, owned or not. Shipped
+		-- sets read their total straight from the static defaults catalog
+		-- (RC_DEFAULT_TOY_LISTS/PlayerHasToy) so it's accurate even with
+		-- "Show All Toys" off, which leaves uncollected toys out of
+		-- rcToys/rcOptions entirely. Custom sets have no such catalog, so
+		-- they fall back to whatever toys are currently scanned in --
+		-- best effort, and the reason custom sets never get the green
+		-- "fully collected" treatment below --
+		local total, uncollected = 0, false
+		if IsShippedTag(tag) then
+			for id, list in pairs(RC_DEFAULT_TOY_LISTS) do
+				if list[tag] then
+					total = total + 1
+					if not PlayerHasToy(id) then uncollected = true end
+				end
+			end
+		else
+			for i = 1, #rcToys do
+				local data = rcToys[i]
+				local opt = rcOptions[data.id]
+				local entry = opt and opt[tag]
+				if entry and entry.list then
+					total = total + 1
+					if not data.owned then uncollected = true end
+				end
+			end
+		end
+		local totalPart = total .. " toys"
+		if IsShippedTag(tag) and total > 0 and not uncollected then
+			totalPart = GREEN_FONT_COLOR:WrapTextInColorCode(totalPart)
+		end
+		countText = active .. "/" .. totalPart .. " active"
 	end
 	GameTooltip:AddLine(countText, 0.7, 0.7, 0.7)
 	GameTooltip:Show()
@@ -1051,7 +1237,16 @@ function OpenRailTagMenu(railButton)
 		for _, group in ipairs(DEFAULT_SET_GROUPS) do
 			inheritMenu:CreateTitle(group.header)
 			for _, srcTag in ipairs(group.tags) do
-				inheritMenu:CreateButton(srcTag, function() InheritSetInto(tag, srcTag) end)
+				local button = inheritMenu:CreateButton("   " .. srcTag, function() InheritSetInto(tag, srcTag) end)
+				-- Same info the rail's hover tooltip shows, minus the toy
+				-- count -- just the name and its CATEGORY_DESCRIPTIONS blurb --
+				button:SetTooltip(function(tooltip)
+					GameTooltip_SetTitle(tooltip, srcTag)
+					local desc = CATEGORY_DESCRIPTIONS[srcTag]
+					if desc and desc ~= "" then
+						GameTooltip_AddNormalLine(tooltip, desc)
+					end
+				end)
 			end
 		end
 		local otherCustomTags = GetCustomTags()
@@ -1091,7 +1286,7 @@ rcDesc:SetFont("Fonts\\FRIZQT__.TTF", 13)
 local rcShowAllToysCheck = CreateFrame("CheckButton", nil, rcTabToys, "UICheckButtonTemplate")
 rcShowAllToysCheck:SetPoint("LEFT", rcSearchBox, "RIGHT", 14, 0)
 rcShowAllToysCheck:SetSize(25, 25)
-rcShowAllToysCheck.Text:SetText("  Uncollected toys")
+rcShowAllToysCheck.Text:SetText("  Uncollected")
 rcShowAllToysCheck.Text:SetTextColor(1, 1, 1, 1)
 rcShowAllToysCheck.Text:SetFont("Fonts\\FRIZQT__.TTF", 12)
 
@@ -1278,10 +1473,11 @@ local function CreateToyButtonShell(parent)
 			OpenToyTagMenu(self)
 			return
 		end
-		if rcCurrentCategory == UNTAGGED then
-			-- Pure filter view, nothing stored under this name -- there's
-			-- no pool to toggle; right-click is how these toys get their
-			-- first tag (which also graduates them out of this view) --
+		if rcCurrentCategory == UNTAGGED or rcCurrentCategory == "Any" then
+			-- Pure filter views, nothing stored under either name -- No
+			-- Set has no pool to toggle, and Any is fully derived from
+			-- whichever sets are enabled; right-click a toy's own set(s)
+			-- from another view to change what lands here --
 			self:SetChecked(false)
 			UpdateToyCellSelection(self)
 			return
@@ -1352,7 +1548,15 @@ function ReflowToyGrid()
 			-- The one filter that applies in config mode too -- its whole
 			-- point is spotting toys that slipped through curation --
 			inList = ToyIsUntagged(rcOptions[data.id])
-		elseif not rcConfigMode then
+		elseif rcCurrentCategory == "Any" then
+			inList = IsToyInAny(rcOptions[data.id])
+		else
+			-- Filters in config mode too now -- selecting a set (any set
+			-- but All) reviews just what's already checked into its list,
+			-- same as normal mode. All's list is forced true for every
+			-- toy (see SyncNewToysIntoOptions), so selecting All is what
+			-- gets you the unfiltered "browse everything, check new toys
+			-- into a category" view while curating --
 			local opt = rcOptions[data.id]
 			local entry = opt and opt[rcCurrentCategory]
 			inList = entry and entry.list and true or false
@@ -1376,6 +1580,8 @@ function ReflowToyGrid()
 			rcEmptyHint:SetText("No matching toys.")
 		elseif rcCurrentCategory == UNTAGGED then
 			rcEmptyHint:SetText("Every toy is in at least one set.")
+		elseif rcCurrentCategory == "Any" then
+			rcEmptyHint:SetText("No set is currently maintaining a macro.")
 		elseif railBtn and railBtn.isCustom then
 			rcEmptyHint:SetText('No toys in "' .. rcCurrentCategory .. '" yet.\n\nRight-click any toy in another view\nto add or remove your sets.')
 		else
@@ -1407,8 +1613,13 @@ local function RebuildToyRows()
 		f.name:SetText(data.name)
 		f.name:SetTextColor(data.owned and 1 or 0.5, data.owned and 1 or 0.5, data.owned and 1 or 0.5)
 		local opt = rcOptions[data.id]
-		local entry = opt and opt[rcCurrentCategory]
-		local flag = entry and (rcConfigMode and entry.list or entry.pool)
+		local flag
+		if rcCurrentCategory == "Any" then
+			flag = IsToyInAny(opt)
+		else
+			local entry = opt and opt[rcCurrentCategory]
+			flag = entry and (rcConfigMode and entry.list or entry.pool)
+		end
 		f:SetChecked((data.owned or rcConfigMode) and flag and true or false)
 		UpdateToyCellSelection(f)
 
@@ -1482,8 +1693,9 @@ local function SyncNewToysIntoOptions()
 			opt = {}
 			rcOptions[id] = opt
 		end
-		-- "Any" (the retired derived set) never stored per-toy data, but
-		-- wipe any stale entry an old save might carry anyway --
+		-- "Any" is fully derived (see GetAnyToyIds) -- it never stores
+		-- per-toy data of its own, so wipe any stale entry an old save
+		-- (from when it briefly had its own storage) might still carry --
 		opt["Any"] = nil
 		for _, cat in ipairs(CATEGORIES) do
 			do
@@ -1600,9 +1812,9 @@ rcSelectAll:SetText("Select all")
 -- curating the list itself -- only offered in pool mode --
 rcSelectAll:SetShown(not rcConfigMode)
 rcSelectAll:SetScript("OnClick", function(self)
-	-- Untagged is a pure filter view -- bulk pool edits would write
-	-- entries under a name that must never hold data --
-	if rcCurrentCategory == UNTAGGED then return end
+	-- Untagged and Any are pure filter views -- bulk pool edits would
+	-- write entries under a name that must never hold data --
+	if rcCurrentCategory == UNTAGGED or rcCurrentCategory == "Any" then return end
 	for i = 1, #rcToys do
 		local data = rcToys[i]
 		if data.owned then
@@ -1640,7 +1852,7 @@ rcDeselectAll:SetSize(100, 25)
 rcDeselectAll:SetText("Deselect all")
 rcDeselectAll:SetShown(not rcConfigMode)
 rcDeselectAll:SetScript("OnClick", function(self)
-	if rcCurrentCategory == UNTAGGED then return end
+	if rcCurrentCategory == UNTAGGED or rcCurrentCategory == "Any" then return end
 	for i = 1, #rcToys do
 		local data = rcToys[i]
 		local opt = rcOptions[data.id]
@@ -1851,10 +2063,6 @@ rcListener:SetScript("OnEvent", function(self, event, arg1)
 				rcSettings.categoryEnabled[cat] = (cat == "Full")
 			end
 		end
-		-- "Any" (the derived grab-bag set) is retired -- clear whatever
-		-- an older save still carries for it, macro included --
-		rcSettings.categoryEnabled.Any = nil
-		DeleteCategoryMacro("Any")
 		-- First load with the Sets menu: seed which sets are in use.
 		-- DEFAULT_VISIBLE_SETS stays visible, every other shipped set
 		-- starts hidden; custom sets are always the user's own choice,
@@ -1875,6 +2083,26 @@ rcListener:SetScript("OnEvent", function(self, event, arg1)
 			if rcSettings.categoryEnabled[tag] then
 				rcSettings.categoryEnabled[tag] = false
 				DeleteCategoryMacro(tag)
+			end
+		end
+		-- Reconcile the shipped-sets recency order against reality: drop
+		-- anything now hidden or no longer a real shipped tag (renamed/
+		-- removed), then append -- in RC_DEFAULT_TAGS order -- any
+		-- visible shipped tag missing from it (first-ever load, or a
+		-- defaults update that added a new one; both land at the bottom,
+		-- same as any other freshly-shown set) --
+		rcSettings.shippedOrder = rcSettings.shippedOrder or {}
+		for i = #rcSettings.shippedOrder, 1, -1 do
+			local tag = rcSettings.shippedOrder[i]
+			if IsSetHidden(tag) or not IsShippedTag(tag) then
+				table.remove(rcSettings.shippedOrder, i)
+			end
+		end
+		local present = {}
+		for _, tag in ipairs(rcSettings.shippedOrder) do present[tag] = true end
+		for _, tag in ipairs(RC_DEFAULT_TAGS) do
+			if not present[tag] and not IsSetHidden(tag) then
+				table.insert(rcSettings.shippedOrder, tag)
 			end
 		end
 		rcShowAllToysCheck:SetChecked(rcSettings.showAllToys == true)
@@ -2019,14 +2247,20 @@ function RefreshCategoryPool(cat)
 	-- untouched, so it returns on its own once usable again. Compared
 	-- against false explicitly: anything non-committal from the API
 	-- (uncached item data) counts as usable rather than losing the toy.
-	local list = {}
-	for i = 1, #rcToys do
-		local data = rcToys[i]
-		local opt = rcOptions[data.id]
-		local entry = opt and opt[cat]
-		if entry and entry.list and entry.pool and PlayerHasToy(data.id)
-				and C_ToyBox.IsToyUsable(data.id) ~= false then
-			table.insert(list, data.id)
+	local list
+	if cat == "Any" then
+		-- Already applies the same PlayerHasToy/IsToyUsable filtering --
+		list = GetAnyToyIds()
+	else
+		list = {}
+		for i = 1, #rcToys do
+			local data = rcToys[i]
+			local opt = rcOptions[data.id]
+			local entry = opt and opt[cat]
+			if entry and entry.list and entry.pool and PlayerHasToy(data.id)
+					and C_ToyBox.IsToyUsable(data.id) ~= false then
+				table.insert(list, data.id)
+			end
 		end
 	end
 	rcCatList[cat] = list
