@@ -2,23 +2,33 @@ local addon = ...
 
 local rcDebug = false
 
--- true : the Toys tab grid shows every toy, so you can curate/toggle freely.
--- false: the grid only shows toys already checked into the selected
---        category -- i.e. the list you've settled on, for reviewing or
---        pruning. Unchecking one still removes it from that category
---        (and it disappears from view, since it's no longer in the list).
+-- true : curating shipped defaults. The grid's checkbox toggles LIST
+--        membership rather than pool/active state, and filters to
+--        whatever set is selected same as normal mode -- select All
+--        (its list is forced true for every toy) to browse the full
+--        collection and check new toys into a category; select any
+--        other set to review/prune just what's already in its list.
+-- false: normal use. The grid's checkbox toggles pool/active state,
+--        filtered to toys already checked into the selected category
+--        -- i.e. the list you've settled on. Unchecking one still
+--        removes it from that category (and it disappears from view,
+--        since it's no longer in the list).
 local rcConfigMode = false
 
 --------------------------------------------------------------------
 -- Macro Categories
---   Each one gets its own toy pool and its own auto-updating macro,
---   named after the category itself.
+--   The original shipped sets. Any set can maintain a macro now, so
+--   this list's remaining jobs are save-file migration and seeding the
+--   defaults for a fresh install. ["Any" the derived grab-bag pseudo-set
+--   lives outside this list, like "All" -- see GetAnyToyIds -- since
+--   neither ever stores per-toy list/pool data of its own.]
 --------------------------------------------------------------------
 
-local CATEGORIES = {"Full", "Fight", "Fragile", "Flair", "Any", "Props", "Incap", "All"}
+local CATEGORIES = {"Full", "Fight", "Fragile", "Flair", "Props", "Incap", "All"}
 
--- Fill these in with whatever blurb you want shown next to each
--- category's name on the Cosplays tab --
+-- Fill these in with whatever blurb you want shown in each set's rail
+-- hover tooltip -- every shipped tag (RC_DEFAULT_TAGS below) can have
+-- an entry here --
 local CATEGORY_DESCRIPTIONS = {
 	Full = "Complete - Transformed during combat and mounts",
 	Fight = "Combat - Combat does not break, but not visible while mounted",
@@ -26,8 +36,25 @@ local CATEGORY_DESCRIPTIONS = {
 	Flair = "Clothes - Items worn by, carried, or attached to your character",
 	Props = "Stuff - Carried/placed items, summons, other effects",
 	Incap = "Risky - Toys that incapacitate or cause loss of control",
-	Any = "Grab Bag - Auto-pool from your active Full/Fight/Fragile/Flair sets",
 	All = "Everything - Customize every toy you have in your collection!",
+	Any = "Grab Bag - Auto-pools from every set currently maintaining a macro",
+
+	-- Placeholder blurbs for the newer shipped tags -- edit freely --
+	Ports = "Portals - Teleports and ways to get somewhere else",
+	Hearth = "Hearthstones - Toys that send you home",
+	Pets = "Companions - Battle pet and critter themed toys",
+	Corpse = "Morbid - Honor or taunt a slain player",
+	Zone = "Location - Toys tied to specific zones",
+	Lures = "Fishing - Lures, bobbers, and fishing bait",
+	Eng = "Engineering - Gadgets, gizmos, and tinker toys",
+	Rafts = "Water - Rafts and ways across the water",
+	Friends = "Social - Toys aimed at or shared with other players",
+	Fires = "Campfires - Cooking fires and cozy flames",
+	Banner = "Banners - Standards, flags, and pennants",
+	Summon = "Summons - NPCs, vendors, and helpers you can call",
+	Mail = "Mailboxes - Portable mail access",
+	Maps = "Flight Paths - Unlock FPs more easily",
+	Placed = "Ground - Toys that take a second click to place on the ground",
 }
 
 -- Short tags shown on each toy cell for categories it's already in --
@@ -38,13 +65,8 @@ local CATEGORY_ABBR = {
 	Flair = "Fl",
 	Props = "Pr",
 	Incap = "In",
-	Any = "An",
 	All = "Al",
 }
-
--- The categories that feed "Any" -- deliberately just the four "look"
--- categories, not Props/Incap/All --
-local ANY_SOURCE_CATEGORIES = {"Full", "Fight", "Fragile", "Flair"}
 
 -- Add an old->new pair here whenever you rename an entry in CATEGORIES,
 -- so existing per-toy list/pool data, the categoryEnabled flag, and the
@@ -61,17 +83,120 @@ local CATEGORY_RENAMES = {
 }
 
 --------------------------------------------------------------------
--- Toys can only be used through a button click, so we create one
--- invisible secure button per category for that category's macro to click.
+-- Tags [the left rail]
+--   The shipped categories double as shipped tags, listed in this
+--   order. "All" leads as the browse-everything view. Users add
+--   their own custom tags after these (rcSettings.customTags), which
+--   reuse the same per-toy {list, pool} data shape as categories --
+--   list = "has the tag", pool = active in that tag's rotation.
 --------------------------------------------------------------------
 
-local rcCatButtons = {}
-for _, cat in ipairs(CATEGORIES) do
-	local btn = CreateFrame("Button", "rcButton" .. cat, nil, "SecureActionButtonTemplate")
-	btn:RegisterForClicks("LeftButtonDown", "LeftButtonUp")
-	btn:SetAttribute("type", "toy")
-	rcCatButtons[cat] = btn
+-- "No Set" is a pure filter view, not a set: it matches toys belonging
+-- to no set at all (shipped or custom), the complement of every other
+-- filter. Nothing is ever stored under this name -- mainly a
+-- debug/triage view for finding toys that slipped through curation --
+local UNTAGGED = "No Set"
+
+-- The shipped tag list, in rail display order. Lives here (not in
+-- RandomCosplayDefaults.lua, which only carries per-toy memberships)
+-- so each tag's description in CATEGORY_DESCRIPTIONS above sits next
+-- to it. Shipping a new tag: add its name here, give it a blurb above,
+-- and paste its toy memberships into the defaults file (the Export
+-- Defaults button produces both) --
+RC_DEFAULT_TAGS = {
+	"Full",
+	"Fight",
+	"Fragile",
+	"Flair",
+	"Props",
+	"Incap",
+	"Ports",
+	"Hearth",
+	"Pets",
+	"Corpse",
+	"Zone",
+	"Lures",
+	"Eng",
+	"Rafts",
+	"Friends",
+	"Fires",
+	"Banner",
+	"Summon",
+	"Mail",
+	"Maps",
+	"Placed",
+}
+
+-- Grouping/order for the shipped sets as they appear in the two popups
+-- (the Sets menu's "Default Sets" section, and a rail row's right-click
+-- "Inherit" flyout) -- edit this table by hand to reorder groups,
+-- reorder tags within a group, rename a header, or move a tag to a
+-- different group. This is popup-only: the rail itself still lists
+-- shipped sets in RC_DEFAULT_TAGS order, untouched by this table.
+-- Every RC_DEFAULT_TAGS entry must appear exactly once somewhere below
+-- -- ValidateDefaultSetGroups (right after this table) warns on load if
+-- one's missing, duplicated, or misspelled --
+local DEFAULT_SET_GROUPS = {
+	{header = "Cosplay", tags = {"Full", "Fight", "Flair", "Fragile", "Props", "Placed"}},
+	{header = "Needs Target", tags = {"Friends", "Pets", "Corpse"}},
+	{header = "Professions", tags = {"Lures", "Eng", "Fires"}},
+	{header = "Travel", tags = {"Hearth", "Ports", "Rafts" }},
+	{header = "Special", tags = {"Mail", "Summon", "Incap", "Zone", "Maps", "Banner" }},
+}
+
+local function ValidateDefaultSetGroups()
+	local seen = {}
+	for _, group in ipairs(DEFAULT_SET_GROUPS) do
+		for _, tag in ipairs(group.tags) do
+			if seen[tag] then
+				print('|cffff5555Random Cosplay:|r DEFAULT_SET_GROUPS lists "' .. tag .. '" more than once.')
+			end
+			seen[tag] = true
+		end
+	end
+	for _, tag in ipairs(RC_DEFAULT_TAGS) do
+		if not seen[tag] then
+			print('|cffff5555Random Cosplay:|r "' .. tag .. '" is missing from DEFAULT_SET_GROUPS -- it won\'t show in the Sets/Inherit popups.')
+		end
+		seen[tag] = nil
+	end
+	for tag in pairs(seen) do
+		print('|cffff5555Random Cosplay:|r DEFAULT_SET_GROUPS lists "' .. tag .. '", which isn\'t a shipped set.')
+	end
 end
+ValidateDefaultSetGroups()
+
+-- The rail's shipped entries: All (empty filter), then the shipped tags
+-- from RC_DEFAULT_TAGS, then Untagged (complement filter). Custom tags
+-- follow at runtime.
+local RAIL_TAGS = {"All", "Any"}
+for _, tag in ipairs(RC_DEFAULT_TAGS) do
+	table.insert(RAIL_TAGS, tag)
+end
+table.insert(RAIL_TAGS, UNTAGGED)
+
+-- Sets visible in the rail on a fresh install (or the first load after
+-- the Sets filter menu shipped). All and No Set stay visible as core
+-- navigation; Any starts hidden like every other shipped set. Every
+-- other shipped set starts hidden until checked in the Sets menu --
+local DEFAULT_VISIBLE_SETS = {"All", "Full", "Fight", "Flair", "Friends", "Fires", "Lures", "Hearth", "Mail", UNTAGGED}
+
+-- Names a custom tag can never take: every shipped category and rail
+-- pseudo-entry, plus the historical names in CATEGORY_RENAMES --
+-- MigrateCategoryRenames would silently swallow a custom tag named
+-- after an old key on next login --
+local RESERVED_TAG_NAMES = {}
+for _, cat in ipairs(CATEGORIES) do RESERVED_TAG_NAMES[cat:lower()] = true end
+for _, tag in ipairs(RAIL_TAGS) do RESERVED_TAG_NAMES[tag:lower()] = true end
+for oldName in pairs(CATEGORY_RENAMES) do RESERVED_TAG_NAMES[oldName:lower()] = true end
+
+--------------------------------------------------------------------
+-- Toys can only be used through a button click, so each set with a
+-- macro gets an invisible secure button for its macro to click. Any
+-- set -- shipped tag or custom -- can drive a macro, so buttons are
+-- created on demand (see EnsureCatButton, defined alongside the rest
+-- of the rotation machinery further down).
+--------------------------------------------------------------------
 
 --------------------------------------------------------------------
 -- Toy List [built from the player's collection, not hardcoded]
@@ -100,9 +225,23 @@ hooksecurefunc(C_ToyBox, "SetFilterString", function(s) rcToyFilterString = s or
 -- later edits via the real Journal) on every call after that.
 local rcFiltersBaselined = false
 
+-- Every SetFilter/ForceToyRefilter call below fires TOYS_UPDATED. Our own
+-- event handler reacts to TOYS_UPDATED by rescanning -- which refilters --
+-- which fires TOYS_UPDATED again, looping forever and churning garbage every
+-- frame (the "memory keeps climbing" symptom). We arm this short window at the
+-- start of every scan and ignore the TOYS_UPDATED echoes that land inside it.
+-- NEW_TOY_ADDED is never an echo (refiltering doesn't fire it), so it's always
+-- honored regardless of this window.
+local rcSuppressRescanUntil = 0
+
 local function BuildToyList()
 	wipe(rcToys)
 	wipe(rcToysByID)
+
+	-- Arm the echo-suppression window before we touch any filters (see
+	-- rcSuppressRescanUntil). Covers the whole scan plus the TOYS_UPDATED
+	-- events it queues, which arrive over the next frame or two.
+	rcSuppressRescanUntil = GetTime() + 0.5
 
 	local tx = C_ToyBox
 	local savedFilterString = rcToyFilterString
@@ -114,6 +253,26 @@ local function BuildToyList()
 	for i = 1, GetNumExpansions() do
 		savedExpansions[i] = tx.IsExpansionTypeFilterChecked(i)
 	end
+
+	-- A snapshot in which nothing could ever display isn't a player
+	-- choice -- it's the unseeded/reset state (see rcFiltersBaselined)
+	-- showing up again. Loading screens can hand us exactly that even
+	-- after we've baselined once: a TOYS_UPDATED mid-port schedules a
+	-- rescan while the toy box's session filter state still reads
+	-- all-false, and restoring that writes the zeroed state back for
+	-- real (the "every Toy Box filter unchecked after teleporting" bug).
+	-- So a degenerate snapshot is never restored -- it falls through to
+	-- the sane-defaults branch below. Costs one edge case: a player who
+	-- deliberately unchecks EVERY source (or expansion) box will find
+	-- them reset to all-on, which beats silently zeroing filters.
+	local anySource, anyExpansion = false, false
+	for i = 1, #savedSources do
+		if savedSources[i] then anySource = true break end
+	end
+	for i = 1, #savedExpansions do
+		if savedExpansions[i] then anyExpansion = true break end
+	end
+	local snapshotSane = (savedCollected or savedUncollected) and anySource and anyExpansion
 
 	tx.SetFilterString("")
 	tx.SetCollectedShown(true)
@@ -130,7 +289,8 @@ local function BuildToyList()
 				local _, name, icon = tx.GetToyInfo(id)
 				if name then
 					local _, spellId = C_Item.GetItemSpell(id)
-					local data = {id = id, name = name, icon = icon, spellId = spellId, owned = owned}
+					local data = {id = id, name = name, icon = icon, spellId = spellId, owned = owned,
+						favorited = owned and tx.GetIsFavorite(id) or false}
 					table.insert(rcToys, data)
 					rcToysByID[id] = data
 				end
@@ -139,9 +299,10 @@ local function BuildToyList()
 	end
 
 	tx.SetFilterString(savedFilterString)
-	if rcFiltersBaselined then
-		-- Already established a real baseline this session -- trust and
-		-- preserve exactly whatever we just captured, no matter what it is.
+	if rcFiltersBaselined and snapshotSane then
+		-- Already established a real baseline this session and the
+		-- snapshot is a state a player could actually be using --
+		-- preserve exactly what we captured.
 		tx.SetCollectedShown(savedCollected)
 		tx.SetUncollectedShown(savedUncollected)
 		for i = 1, C_PetJournal.GetNumPetSources() do
@@ -151,10 +312,11 @@ local function BuildToyList()
 			tx.SetExpansionTypeFilter(i, savedExpansions[i])
 		end
 	else
-		-- First scan this session -- Blizzard's own defaults may never
-		-- have been seeded (see comment above rcFiltersBaselined). Set
-		-- them ourselves, exactly once, instead of preserving a state
-		-- that was never actually initialized by anything.
+		-- Either the first scan this session (Blizzard's own defaults may
+		-- never have been seeded -- see rcFiltersBaselined) or we caught
+		-- the filters in a degenerate reset state mid-loading-screen. Set
+		-- sane defaults instead of preserving a state that was never
+		-- actually initialized by anything.
 		tx.SetCollectedShown(true)
 		tx.SetUncollectedShown(true)
 		tx.SetAllSourceTypeFilters(true)
@@ -163,7 +325,18 @@ local function BuildToyList()
 	end
 	tx.ForceToyRefilter()
 
+	SortToyList()
+end
+
+-- Owned toys lead, uncollected trail, alphabetical within each group.
+-- With Favorites first on, the player's Toy Box favorites (always
+-- owned) rise to the very top -- still alphabetical among themselves.
+-- Split out of BuildToyList so the checkbox can re-sort without a full
+-- collection rescan --
+function SortToyList()
+	local favoritesFirst = rcSettings and rcSettings.favoritesFirst
 	table.sort(rcToys, function(a, b)
+		if favoritesFirst and a.favorited ~= b.favorited then return a.favorited end
 		if a.owned ~= b.owned then return a.owned end
 		return a.name < b.name
 	end)
@@ -226,193 +399,48 @@ rcContent.Thanks:SetText("For all my collection completionists <3 \n zecmo - Run
 rcContent.Thanks:SetFont("Fonts\\FRIZQT__.TTF", 9)
 rcContent.Thanks:SetJustifyH("RIGHT")
 
+-- Jumps straight to the Blizzard macro panel, for editing the macros
+-- this addon maintains --
+local rcMacrosButton = CreateFrame("Button", nil, rcContent, "UIPanelButtonTemplate")
+rcMacrosButton:SetSize(100, 22)
+rcMacrosButton:SetPoint("TOPRIGHT", -10, -10)
+rcMacrosButton:SetText("Macros")
+rcMacrosButton:SetScript("OnClick", function()
+	if MacroFrame and MacroFrame:IsShown() then
+		HideUIPanel(MacroFrame)
+	else
+		SlashCmdList["MACRO"]("")
+	end
+end)
+
 -- Jumps straight to the Blizzard Toy Box, for cross-checking toys --
 local rcToyBoxButton = CreateFrame("Button", nil, rcContent, "UIPanelButtonTemplate")
 rcToyBoxButton:SetSize(150, 22)
-rcToyBoxButton:SetPoint("TOPRIGHT", -10, -10)
+rcToyBoxButton:SetPoint("TOPRIGHT", rcMacrosButton, "TOPLEFT", -8, 0)
 rcToyBoxButton:SetText("Toy Collection")
 rcToyBoxButton:SetScript("OnClick", function()
 	ToggleCollectionsJournal(3) -- Collections Journal tab order: Mounts, Pets, Toys, Heirlooms
 end)
 
 --------------------------------------------------------------------
--- Tabs [Cosplays = category overview, like OPie's Ring Bindings.
---       Toys    = the toggle-select toy grid, like OPie's Custom Rings.]
+-- Main content [one screen now: the toy grid with the set rail down
+-- the left. The old Cosplays tab's per-set info lives on in the rail:
+-- descriptions and counts in the hover tooltips, the macro toggle on
+-- each row. The Sets button (created in the rail section below) opens
+-- the set visibility menu.]
 --------------------------------------------------------------------
-
-local rcTabMacros = CreateFrame("Frame", nil, rcContent)
-rcTabMacros:SetPoint("TOPLEFT", 5, -70)
-rcTabMacros:SetPoint("BOTTOMRIGHT", -5, 5)
 
 local rcTabToys = CreateFrame("Frame", nil, rcContent)
 rcTabToys:SetPoint("TOPLEFT", 5, -70)
 rcTabToys:SetPoint("BOTTOMRIGHT", -5, 5)
 
-local rcTabButtons = {}
-local rcLastTab = "Cosplays"
-local function SetActiveTab(tabName)
-	rcLastTab = tabName
-	rcTabMacros:SetShown(tabName == "Cosplays")
-	rcTabToys:SetShown(tabName == "Toys")
-	for name, b in pairs(rcTabButtons) do
-		if name == tabName then b:LockHighlight() else b:UnlockHighlight() end
-	end
-end
-
-for i, tabName in ipairs({"Cosplays", "Toys"}) do
-	local b = CreateFrame("Button", nil, rcContent, "UIPanelButtonTemplate")
-	b:SetSize(100, 22)
-	b:SetPoint("TOPLEFT", 10 + (i-1)*104, -42)
-	b:SetText(tabName)
-	b:SetScript("OnClick", function() SetActiveTab(tabName) end)
-	rcTabButtons[tabName] = b
-end
-SetActiveTab("Cosplays")
-
 --------------------------------------------------------------------
--- Tab: Cosplays [one row per category: name, enabled toy count, and
--- a toggle for whether this addon should keep maintaining that macro]
+-- Macro names cap at 16 characters; tag names run to 24. Every place
+-- that names, finds, or deletes a set's macro goes through this clamp
+-- so long tag names stay consistent everywhere.
 --------------------------------------------------------------------
-
-local rcMacroTabDesc = rcTabMacros:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-rcMacroTabDesc:SetPoint("TOPLEFT", 15, -5)
-rcMacroTabDesc:SetText("Each set below creates a macro to randomly choose toys from your toggled selections.")
---rcMacroTabDesc:SetText("Each category below maintains its own randomly-rotating macro of the same name.")
-rcMacroTabDesc:SetFont("Fonts\\FRIZQT__.TTF", 13)
-
--- Category rows are few enough (and now compact enough) to just fit
--- directly in the tab, no scrollbar needed --
-local rcMacroScrollChild = CreateFrame("Frame", nil, rcTabMacros)
-rcMacroScrollChild:SetPoint("TOPLEFT", 5, -30)
-rcMacroScrollChild:SetPoint("TOPRIGHT", -5, -30)
-rcMacroScrollChild:SetHeight(1)
-
-local MACRO_ROW_HEIGHT = 46
-local MACRO_CHECK_INDENT = 4
-local MACRO_NAME_INDENT = 34
-local MACRO_NAME_COL_WIDTH = 70
-local MACRO_DESC_INDENT = MACRO_NAME_INDENT + MACRO_NAME_COL_WIDTH + 10
-local rcMacroCatRows = {}
-for i, cat in ipairs(CATEGORIES) do
-	local row = CreateFrame("Frame", nil, rcMacroScrollChild)
-	row:SetPoint("TOPLEFT", 10, -(i-1)*MACRO_ROW_HEIGHT)
-	row:SetSize(COMMON_WIDTH-90, MACRO_ROW_HEIGHT)
-
-	-- Divider along the top of every row -- since rows stack with no gap,
-	-- this doubles as the line between each pair of categories, and gives
-	-- Full a line above it too, same as every other category gets --
-	local topDivider = row:CreateTexture(nil, "BACKGROUND")
-	topDivider:SetColorTexture(0.25, 0.25, 0.25, 1)
-	topDivider:SetHeight(1)
-	topDivider:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0)
-	topDivider:SetPoint("TOPRIGHT", row, "TOPRIGHT", 0, 0)
-
-	-- Toggle sits to the left of the category name, centered on the full
-	-- row height -- no label needed, its position next to the name says
-	-- what it's for --
-	row.enable = CreateFrame("CheckButton", nil, row, "UICheckButtonTemplate")
-	row.enable:SetPoint("LEFT", row, "LEFT", MACRO_CHECK_INDENT, 0)
-	row.enable:SetSize(22, 22)
-	row.enable.Text:Hide()
-	row.enable:SetScript("OnClick", function(self)
-		local enabled = self:GetChecked() and true or false
-		rcSettings.categoryEnabled[cat] = enabled
-		if not enabled then
-			DeleteCategoryMacro(cat)
-		end
-	end)
-
-	-- Fixed-width column so every category name lines up, and a little
-	-- top padding so it doesn't sit flush against the divider above it --
-	row.name = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	row.name:SetPoint("TOPLEFT", MACRO_NAME_INDENT, -8)
-	row.name:SetWidth(MACRO_NAME_COL_WIDTH)
-	row.name:SetJustifyH("LEFT")
-	row.name:SetFont("Fonts\\FRIZQT__.TTF", 15)
-	row.name:SetText(cat)
-
-	row.count = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-	row.count:SetPoint("TOPLEFT", row.name, "TOPLEFT", 0, -18)
-	row.count:SetText("0 toy(s) enabled")
-
-	-- Free-text blurb, filled in via CATEGORY_DESCRIPTIONS above -- bigger
-	-- than the name/count text and vertically centered in the row, since
-	-- it isn't tied to the name/count stack sitting at the top --
-	row.desc = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	row.desc:SetPoint("LEFT", row, "LEFT", MACRO_DESC_INDENT, 0)
-	row.desc:SetPoint("RIGHT", row, "RIGHT", -10, 0)
-	row.desc:SetJustifyH("LEFT")
-	row.desc:SetFont("Fonts\\FRIZQT__.TTF", 13)
-	row.desc:SetText(CATEGORY_DESCRIPTIONS[cat] or "")
-
-	rcMacroCatRows[cat] = row
-end
-
--- Closing line under the last category, mirroring the one above the first --
-local rcMacroBottomDivider = rcMacroScrollChild:CreateTexture(nil, "BACKGROUND")
-rcMacroBottomDivider:SetColorTexture(0.25, 0.25, 0.25, 1)
-rcMacroBottomDivider:SetHeight(1)
-rcMacroBottomDivider:SetPoint("TOPLEFT", rcMacroCatRows[CATEGORIES[#CATEGORIES]], "BOTTOMLEFT", 0, 0)
-rcMacroBottomDivider:SetPoint("TOPRIGHT", rcMacroCatRows[CATEGORIES[#CATEGORIES]], "BOTTOMRIGHT", 0, 0)
-
-rcMacroScrollChild:SetHeight(#CATEGORIES * MACRO_ROW_HEIGHT)
-
---------------------------------------------------------------------
--- "Any" has no list/pool of its own -- it's the union of every toy
--- currently pooled (list+pool) in whichever of the four costume
--- categories are themselves enabled (maintaining a macro). Fully
--- computed on demand, nothing to curate or toggle per-toy.
---------------------------------------------------------------------
-local function GetAnyToyIds()
-	local ids = {}
-	for i = 1, #rcToys do
-		local data = rcToys[i]
-		local opt = data.owned and rcOptions[data.id]
-		if opt then
-			for _, cat in ipairs(ANY_SOURCE_CATEGORIES) do
-				if rcSettings.categoryEnabled[cat] then
-					local entry = opt[cat]
-					if entry and entry.list and entry.pool then
-						table.insert(ids, data.id)
-						break
-					end
-				end
-			end
-		end
-	end
-	return ids
-end
-
-function RefreshMacroTabCounts()
-	local counts = {}
-	for _, cat in ipairs(CATEGORIES) do counts[cat] = 0 end
-	for i = 1, #rcToys do
-		local data = rcToys[i]
-		local opt = data.owned and rcOptions[data.id]
-		if opt then
-			for _, cat in ipairs(CATEGORIES) do
-				if cat ~= "Any" then
-					local entry = opt[cat]
-					if entry and entry.list and entry.pool then
-						counts[cat] = counts[cat] + 1
-					end
-				end
-			end
-		end
-	end
-	counts["Any"] = #GetAnyToyIds()
-	for _, cat in ipairs(CATEGORIES) do
-		local n = counts[cat]
-		local text
-		if n == 0 then
-			text = "No toys"
-		elseif n == 1 then
-			text = "1 toy"
-		else
-			text = n .. " toys"
-		end
-		rcMacroCatRows[cat].count:SetText(text)
-	end
+local function MacroNameForSet(cat)
+	return strsub(cat, 1, 16)
 end
 
 --------------------------------------------------------------------
@@ -421,71 +449,874 @@ end
 --------------------------------------------------------------------
 function DeleteCategoryMacro(cat)
 	if InCombatLockdown() then return end
-	local macroIndex = GetMacroIndexByName(cat)
+	local macroIndex = GetMacroIndexByName(MacroNameForSet(cat))
 	if macroIndex > 0 then
 		DeleteMacro(macroIndex)
 	end
 end
 
 --------------------------------------------------------------------
--- Tab: Toys [pick a category first, like OPie's Custom Rings ring
--- list, then toggle which toys belong to that category's pool]
+-- The set rail + toy grid [styled after OPie's "Add a new slice"
+-- picker: the Sets button caps the rail (its menu leads with "New
+-- Set"), custom then shipped sets fill the rest of the rail; the
+-- search box sits over the toy grid filling the rest]
 --------------------------------------------------------------------
 
-local rcCurrentCategory = CATEGORIES[1]
+local RAIL_WIDTH = 118
+local RAIL_BUTTON_HEIGHT = 20
 
-local rcCategoryButtons = {}
-local rcVisibleCatCount = 0
-for _, cat in ipairs(CATEGORIES) do
-	-- "All" has nothing to curate (see SyncNewToysIntoOptions -- it always
-	-- forces list = true), so there's no reason to expose it while
-	-- curating other categories' shipped defaults. "Any" is fully derived
-	-- (see GetAnyToyIds) and never has its own per-toy list/pool data, so
-	-- it never gets a button at all, in either mode --
-	local shown = cat ~= "Any" and (cat ~= "All" or not rcConfigMode)
-	local b = CreateFrame("Button", nil, rcTabToys, "UIPanelButtonTemplate")
-	b:SetSize(76, 22)
-	b:SetText(cat)
-	b:SetShown(shown)
-	if shown then
-		rcVisibleCatCount = rcVisibleCatCount + 1
-		b:SetPoint("TOPLEFT", 5 + (rcVisibleCatCount-1)*80, -2)
-	end
-	rcCategoryButtons[cat] = b
+-- Config mode starts on Full (All is hidden there -- nothing to curate);
+-- normal mode starts on the browse-everything view --
+local rcCurrentCategory = rcConfigMode and "Full" or "All"
+
+-- Assigned further down; forward-declared so closures compiled earlier
+-- in this section (rail clicks, toy cell right-clicks) bind these locals
+-- instead of falling through to globals --
+local RebuildTagRail, OpenToyTagMenu, OpenRailTagMenu, ShowRailTagTooltip
+
+local function GetCustomTags()
+	return (rcSettings and rcSettings.customTags) or {}
 end
 
--- Description [fixed text, placed beside the category buttons instead of
--- its own line, to leave more vertical room for the toy grid below]
-local rcDesc = rcTabToys:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-rcDesc:SetPoint("LEFT", rcTabButtons["Toys"], "RIGHT", 10, 0)
-rcDesc:SetPoint("RIGHT", rcContent, "TOPRIGHT", -15, -53)
-rcDesc:SetJustifyH("LEFT")
-rcDesc:SetText(rcConfigMode
-	and "Toggle which toys are candidates for the Selected Set's list."
-	or "Toggle which toys are active in the pool of the Selected Set.")
-rcDesc:SetFont("Fonts\\FRIZQT__.TTF", 13)
+-- Rail display order for shipped sets, recency-ordered (see
+-- ToggleSetVisibility) rather than RC_DEFAULT_TAGS' fixed catalog
+-- order. Falls back to that catalog order before saved variables load
+-- (RebuildTagRail runs once at file-load time, before ADDON_LOADED) --
+local function GetShippedOrder()
+	return (rcSettings and rcSettings.shippedOrder) or RC_DEFAULT_TAGS
+end
 
--- Search box
+-- Custom sets render in Okabe-Ito "sky blue" (colorblind-safe cyan)
+-- everywhere they're listed, distinguishing them from shipped sets.
+-- Done as an inline color escape so buttons/menus that swap font
+-- objects on hover can't clobber it --
+local function CustomSetLabel(tag)
+	return "|cff56B4E9" .. tag .. "|r"
+end
+
+-- All and Any (the two derived pseudo-sets) render in the same gold
+-- used throughout the default UI, in the rail only -- NORMAL_FONT_COLOR
+-- is that "yellow used everywhere" (button text, titles, etc.) --
+local function PseudoSetLabel(tag)
+	return NORMAL_FONT_COLOR:WrapTextInColorCode(tag)
+end
+
+local function IsShippedTag(tag)
+	for _, t in ipairs(RC_DEFAULT_TAGS) do
+		if t == tag then return true end
+	end
+	return false
+end
+
+-- Removes tag from list if present, then appends it -- used to send a
+-- just-toggled-on set to the bottom of its list (recency ordering) --
+local function MoveTagToEnd(list, tag)
+	for i, t in ipairs(list) do
+		if t == tag then
+			table.remove(list, i)
+			break
+		end
+	end
+	table.insert(list, tag)
+end
+
+-- Left rail --
+local rcTagRail = CreateFrame("Frame", nil, rcTabToys)
+rcTagRail:SetPoint("TOPLEFT", 5, -2)
+rcTagRail:SetPoint("BOTTOMLEFT", 5, 5)
+rcTagRail:SetWidth(RAIL_WIDTH)
+
+-- Sets button caps the rail; opens the set menu [New Set entry, custom
+-- sets, then the visibility checkboxes -- OnClick wired further down,
+-- once the rail helpers exist] --
+local rcSetsButton = CreateFrame("Button", nil, rcTagRail, "UIPanelButtonTemplate")
+rcSetsButton:SetPoint("TOPLEFT", 0, 0)
+rcSetsButton:SetSize(RAIL_WIDTH, 22)
+rcSetsButton:SetText("Sets")
+
+-- Search box [over the toy grid; filters the grid by toy name within
+-- whatever set is selected]
 local rcSearchBox = CreateFrame("EditBox", nil, rcTabToys, "SearchBoxTemplate")
-rcSearchBox:SetPoint("TOPLEFT", 15, -28)
+rcSearchBox:SetPoint("TOPLEFT", RAIL_WIDTH + 33, -2)
 rcSearchBox:SetSize(200, 20)
 
--- Show-all-toys setting [wired up below, once BuildToyList/RebuildToyRows exist]
+-- Thin divider between the set rail and the toy grid --
+local rcRailDivider = rcTabToys:CreateTexture(nil, "ARTWORK")
+rcRailDivider:SetColorTexture(1, 1, 1, 0.15)
+rcRailDivider:SetWidth(1)
+rcRailDivider:SetPoint("TOPLEFT", rcTagRail, "TOPRIGHT", 10, 0)
+rcRailDivider:SetPoint("BOTTOMLEFT", rcTagRail, "BOTTOMRIGHT", 10, 0)
+
+-- The tag list scrolls (mousewheel only -- a scrollbar would steal
+-- width from an already-tight rail) in case custom tags outgrow the
+-- panel height. Runs the full height of the rail below the Sets button
+-- now that "New Set" lives in that button's menu --
+local rcRailScroll = CreateFrame("ScrollFrame", nil, rcTagRail)
+rcRailScroll:SetPoint("TOPLEFT", 0, -26)
+rcRailScroll:SetPoint("BOTTOMRIGHT", 0, 0)
+local rcRailChild = CreateFrame("Frame", nil, rcRailScroll)
+rcRailScroll:SetScrollChild(rcRailChild)
+rcRailChild:SetSize(RAIL_WIDTH, 1)
+rcRailScroll:EnableMouseWheel(true)
+rcRailScroll:SetScript("OnMouseWheel", function(self, delta)
+	local maxScroll = math.max(0, rcRailChild:GetHeight() - self:GetHeight())
+	self:SetVerticalScroll(math.min(maxScroll, math.max(0, self:GetVerticalScroll() - delta * RAIL_BUTTON_HEIGHT * 2)))
+end)
+
+-- Rail buttons [flat category-list style, same textures OPie's action
+-- picker uses; reused across rebuilds like the toy cells are]
+local rcRailButtons = {}
+local rcRailButtonByTag = {}
+
+-- Every rail entry gets a macro-enable toggle on its row. Any set,
+-- shipped or custom, can maintain a macro; only the No Set filter view
+-- is excluded, having no pool behind it --
+
+local function GetOrCreateRailButton(i)
+	local b = rcRailButtons[i]
+	if not b then
+		b = CreateFrame("Button", nil, rcRailChild)
+		b:SetSize(RAIL_WIDTH, RAIL_BUTTON_HEIGHT)
+		b:SetPoint("TOPLEFT", 0, -(i-1) * RAIL_BUTTON_HEIGHT)
+		b:SetNormalTexture("Interface/AchievementFrame/UI-Achievement-Category-Background")
+		b:SetHighlightTexture("Interface/AchievementFrame/UI-Achievement-Category-Highlight")
+		b:GetNormalTexture():SetTexCoord(7/256, 162/256, 5/32, 24/32)
+		b:GetHighlightTexture():SetTexCoord(7/256, 163/256, 5/32, 24/32)
+		b:GetNormalTexture():SetVertexColor(0.6, 0.6, 0.6)
+		b:SetNormalFontObject(GameFontHighlight)
+		b:SetHighlightFontObject(GameFontHighlight)
+		b:SetPushedTextOffset(0, 0)
+		b:SetText(" ")
+		local fs = b:GetFontString()
+		fs:SetPoint("LEFT", 6, 0)
+		fs:SetPoint("RIGHT", -6, 0)
+		fs:SetJustifyH("CENTER")
+		fs:SetMaxLines(1)
+		b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+		b:SetScript("OnClick", function(self, mouseButton)
+			if mouseButton == "RightButton" then
+				-- Rename/Delete only exist for user-created tags --
+				if self.isCustom then OpenRailTagMenu(self) end
+				return
+			end
+			PlaySound(SOUNDKIT.U_CHAT_SCROLL_BUTTON)
+			SelectToyCategory(self.tagName)
+		end)
+		b:SetScript("OnEnter", function(self)
+			ShowRailTagTooltip(self)
+		end)
+		b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+		-- Macro toggle [shown for every entry but No Set -- see
+		-- ConfigureRailMacroCheck]. Enabling brings the macro up
+		-- immediately; disabling deletes it --
+		b.macroCheck = CreateFrame("CheckButton", nil, b, "UICheckButtonTemplate")
+		b.macroCheck:SetPoint("RIGHT", -1, 0)
+		b.macroCheck:SetSize(18, 18)
+		b.macroCheck.Text:Hide()
+		b.macroCheck:SetScript("OnClick", function(self)
+			local cat = b.tagName
+			local enabled = self:GetChecked() and true or false
+			rcSettings.categoryEnabled[cat] = enabled
+			if enabled then
+				RefreshCategoryPool(cat)
+				SelectRandomCosplayToy(cat)
+			else
+				DeleteCategoryMacro(cat)
+			end
+			-- The tooltip is still up (the cursor's on this button), so
+			-- re-fire it to flip its Create/Remove title to the new state --
+			if GameTooltip:GetOwner() == self then
+				self:GetScript("OnEnter")(self)
+			end
+		end)
+		-- Tooltip title says what a click will do from the current state --
+		b.macroCheck:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:SetText(self:GetChecked() and "Remove Macro" or "Create Macro")
+			GameTooltip:AddLine('Maintains a macro named "' .. b.tagName .. '" that uses a random toy from this set\'s selections.', 1, 1, 1, true)
+			GameTooltip:Show()
+		end)
+		b.macroCheck:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+		rcRailButtons[i] = b
+	end
+	return b
+end
+
+-- Shows/hides one rail row's macro toggle and gives the label room for
+-- it. Config mode hides all toggles -- it's for curating lists, not for
+-- driving macros --
+local function ConfigureRailMacroCheck(b)
+	local hasMacro = (not rcConfigMode and b.tagName ~= UNTAGGED) or false
+	b.macroCheck:SetShown(hasMacro)
+	if hasMacro then
+		b.macroCheck:SetChecked(rcSettings and rcSettings.categoryEnabled
+			and rcSettings.categoryEnabled[b.tagName] or false)
+	end
+	b:GetFontString():SetPoint("RIGHT", hasMacro and -18 or -6, 0)
+end
+
+-- A set unchecked in the Sets menu is out of use entirely: no rail
+-- entry, no macro. Config mode ignores the filter -- defaults curation
+-- needs every shipped set reachable --
+local function IsSetHidden(tag)
+	return not rcConfigMode and rcSettings and rcSettings.hiddenSets
+		and rcSettings.hiddenSets[tag] or false
+end
+
+function RebuildTagRail()
+	wipe(rcRailButtonByTag)
+	local shown = 0
+	local function AddEntry(tag, isCustom)
+		shown = shown + 1
+		local b = GetOrCreateRailButton(shown)
+		b.tagName, b.isCustom = tag, isCustom
+		local label = tag
+		if isCustom then
+			label = CustomSetLabel(tag)
+		elseif tag == "All" or tag == "Any" then
+			label = PseudoSetLabel(tag)
+		end
+		b:SetText(label)
+		ConfigureRailMacroCheck(b)
+		b:Show()
+		rcRailButtonByTag[tag] = b
+	end
+	-- Display order: All and Any lead, pinned. All stays available in
+	-- config mode too -- its list is forced true by SyncNewToysIntoOptions,
+	-- so it's the "browse everything, check new toys into a category"
+	-- escape hatch while curating (see ReflowToyGrid). Any stays hidden
+	-- in config mode -- it's fully derived, nothing of its own to curate.
+	-- Then the user's custom sets, then the shipped sets, with the No Set
+	-- filter view closing the list. Custom and shipped sets are ordered
+	-- by rcSettings.customTags/shippedOrder rather than a fixed catalog
+	-- order -- toggling one on (via the Sets menu) sends it to the
+	-- bottom of its list, so recently re-enabled sets don't reshuffle
+	-- ones you already rely on. Config mode ignores the recency order and
+	-- shows every shipped set in RC_DEFAULT_TAGS' fixed order -- curating
+	-- defaults needs every one of them reachable regardless of recency --
+	if not IsSetHidden("All") then
+		AddEntry("All", false)
+	end
+	if not rcConfigMode and not IsSetHidden("Any") then
+		AddEntry("Any", false)
+	end
+	for _, tag in ipairs(GetCustomTags()) do
+		if not IsSetHidden(tag) then
+			AddEntry(tag, true)
+		end
+	end
+	if rcConfigMode then
+		for _, tag in ipairs(RC_DEFAULT_TAGS) do
+			AddEntry(tag, false)
+		end
+	else
+		for _, tag in ipairs(GetShippedOrder()) do
+			if not IsSetHidden(tag) then
+				AddEntry(tag, false)
+			end
+		end
+	end
+	if not IsSetHidden(UNTAGGED) then
+		AddEntry(UNTAGGED, false)
+	end
+	for i = shown + 1, #rcRailButtons do
+		rcRailButtons[i]:Hide()
+	end
+	rcRailChild:SetHeight(math.max(1, shown * RAIL_BUTTON_HEIGHT))
+	for tag, b in pairs(rcRailButtonByTag) do
+		if tag == rcCurrentCategory then b:LockHighlight() else b:UnlockHighlight() end
+	end
+end
+
+--------------------------------------------------------------------
+-- The Sets menu [the header's Sets button]: "New Set" leads, then the
+-- custom sets (if any), then a checkbox per set -- shipped then custom
+-- -- controlling whether that set is in use. Checked shows it in the
+-- rail; unchecking hides it AND retires its macro. Same menu style as
+-- the toy right-click menu.
+--------------------------------------------------------------------
+
+local function ToggleSetVisibility(tag)
+	if rcSettings.hiddenSets[tag] then
+		-- Coming back into use: recency sends it to the bottom of its
+		-- list (shipped or custom). All/Any/No Set are pinned -- neither
+		-- list owns them, so nothing to reorder --
+		rcSettings.hiddenSets[tag] = nil
+		if IsShippedTag(tag) then
+			MoveTagToEnd(rcSettings.shippedOrder, tag)
+		elseif tag ~= "All" and tag ~= "Any" and tag ~= UNTAGGED then
+			MoveTagToEnd(rcSettings.customTags, tag)
+		end
+	else
+		rcSettings.hiddenSets[tag] = true
+		if IsShippedTag(tag) then
+			-- Drop from the order too, so a later re-show is judged
+			-- fresh (bottom again), not wherever it used to sit --
+			for i, t in ipairs(rcSettings.shippedOrder) do
+				if t == tag then
+					table.remove(rcSettings.shippedOrder, i)
+					break
+				end
+			end
+		end
+		-- Hidden means fully off: an out-of-use set keeps no macro --
+		if rcSettings.categoryEnabled[tag] then
+			rcSettings.categoryEnabled[tag] = false
+		end
+		DeleteCategoryMacro(tag)
+	end
+	RebuildTagRail()
+	-- Falls back to a sane view if the set being viewed was just hidden --
+	SelectToyCategory(rcCurrentCategory)
+end
+
+rcSetsButton:SetScript("OnClick", function(self)
+	local menu = MenuUtil.CreateContextMenu(self, function(owner, rootDescription)
+		local function AddEntry(parent, tag, label)
+			parent:CreateCheckbox(label or tag,
+				function() return not rcSettings.hiddenSets[tag] end,
+				function() ToggleSetVisibility(tag) end)
+		end
+		-- "New Set" leads the list --
+		rootDescription:CreateButton("+ New Set", function()
+			StaticPopup_Show("RANDOMCOSPLAY_NEW_TAG")
+		end)
+		rootDescription:CreateDivider()
+		-- The three pseudo/filter views, ungrouped -- All and Any are
+		-- both fully derived, No Set is the complement filter --
+		AddEntry(rootDescription, "All")
+		AddEntry(rootDescription, "Any")
+		AddEntry(rootDescription, UNTAGGED)
+		rootDescription:CreateDivider()
+		-- Custom sets next, mirroring the rail's display order --
+		local customTags = GetCustomTags()
+		if #customTags > 0 then
+			rootDescription:CreateTitle("Custom Sets")
+			for _, tag in ipairs(customTags) do
+				AddEntry(rootDescription, tag, CustomSetLabel(tag))
+			end
+			rootDescription:CreateDivider()
+		end
+		rootDescription:CreateTitle("Default Sets")
+		-- Checkbox rows have no real indent of their own, so each group
+		-- is a genuine submenu instead of a flat title + rows -- its
+		-- members fly out properly nested under the group name --
+		for _, group in ipairs(DEFAULT_SET_GROUPS) do
+			local groupMenu = rootDescription:CreateButton(group.header)
+			for _, tag in ipairs(group.tags) do
+				AddEntry(groupMenu, tag)
+			end
+		end
+	end)
+	-- Anchor the popup's top-left to the button's top-right, rather than
+	-- wherever the Menu system's default context-menu placement lands --
+	if menu then
+		menu:ClearAllPoints()
+		menu:SetPoint("TOPLEFT", self, "TOPRIGHT", 2, 0)
+	end
+end)
+
+--------------------------------------------------------------------
+-- Custom tags [user-created labels living in rcSettings.customTags;
+-- each reuses the per-toy {list, pool} shape under its own name, so
+-- the grid, search, and pool toggles all work unchanged. Shipped tag
+-- assignments stay locked outside config mode -- these are the user's
+-- own to create, rename, delete, and paint onto toys via right-click]
+--------------------------------------------------------------------
+
+local function rcPrintError(msg)
+	print("|cffff5555Random Cosplay:|r " .. msg)
+end
+
+local function ValidateNewTagName(name)
+	name = name and strtrim(name) or ""
+	if name == "" then return nil end
+	if #name > 24 then
+		rcPrintError("Set names are capped at 24 characters.")
+		return nil
+	end
+	if RESERVED_TAG_NAMES[name:lower()] then
+		rcPrintError('"' .. name .. '" is a built-in name.')
+		return nil
+	end
+	for _, t in ipairs(GetCustomTags()) do
+		if t:lower() == name:lower() then
+			rcPrintError('Set "' .. t .. '" already exists.')
+			return nil
+		end
+	end
+	return name
+end
+
+local function ToyHasTag(toyID, tag)
+	local opt = rcOptions[toyID]
+	local entry = opt and opt[tag]
+	return entry and entry.list and true or false
+end
+
+-- True when a toy belongs to no set at all -- RC_DEFAULT_TAGS covers
+-- the shipped sets, so "All" (forced onto every toy) doesn't count --
+local function ToyIsUntagged(opt)
+	if not opt then return true end
+	for _, tag in ipairs(RC_DEFAULT_TAGS) do
+		local e = opt[tag]
+		if e and e.list then return false end
+	end
+	for _, tag in ipairs(GetCustomTags()) do
+		local e = opt[tag]
+		if e and e.list then return false end
+	end
+	return true
+end
+
+-- "Any" is the modern rebirth of the old grab-bag idea: instead of a
+-- hardcoded four categories, it unions whichever sets -- All, shipped,
+-- or custom -- currently maintain a macro (categoryEnabled), pulling in
+-- a toy the moment any one of its enabled sets has it pooled. Fully
+-- derived, like "All", so there's nothing of its own to store or
+-- curate --
+local function IsToyInAny(opt)
+	if not opt then return false end
+	if rcSettings.categoryEnabled["All"] then
+		local e = opt["All"]
+		if e and e.list and e.pool then return true end
+	end
+	for _, tag in ipairs(RC_DEFAULT_TAGS) do
+		if rcSettings.categoryEnabled[tag] then
+			local e = opt[tag]
+			if e and e.list and e.pool then return true end
+		end
+	end
+	for _, tag in ipairs(GetCustomTags()) do
+		if rcSettings.categoryEnabled[tag] then
+			local e = opt[tag]
+			if e and e.list and e.pool then return true end
+		end
+	end
+	return false
+end
+
+local function GetAnyToyIds()
+	local ids = {}
+	for i = 1, #rcToys do
+		local data = rcToys[i]
+		if data.owned and PlayerHasToy(data.id) and C_ToyBox.IsToyUsable(data.id) ~= false
+				and IsToyInAny(rcOptions[data.id]) then
+			table.insert(ids, data.id)
+		end
+	end
+	return ids
+end
+
+-- Hover tooltip for a rail entry: set name, its CATEGORY_DESCRIPTIONS
+-- blurb (shipped sets only -- custom sets have no description), and an
+-- "active/total toys active" count (e.g. "12/18") -- total in green for
+-- a shipped set with nothing left uncollected. "No Set" and "Any" have
+-- no list of their own, so they keep a plain single-number count --
+function ShowRailTagTooltip(railButton)
+	local tag = railButton.tagName
+	GameTooltip:SetOwner(railButton, "ANCHOR_NONE")
+	GameTooltip:SetPoint("LEFT", railButton, "RIGHT")
+	GameTooltip:SetText(tag)
+	local desc = CATEGORY_DESCRIPTIONS[tag]
+	if tag == UNTAGGED then
+		desc = "Toys not in any set"
+	end
+	if desc and desc ~= "" then
+		GameTooltip:AddLine(desc, 1, 1, 1, true)
+	end
+	local countText
+	if tag == UNTAGGED then
+		local count = 0
+		for i = 1, #rcToys do
+			local data = rcToys[i]
+			if data.owned and ToyIsUntagged(rcOptions[data.id]) then count = count + 1 end
+		end
+		countText = count == 1 and "1 toy" or (count .. " toys")
+	elseif tag == "Any" then
+		local count = 0
+		for i = 1, #rcToys do
+			local data = rcToys[i]
+			if data.owned and IsToyInAny(rcOptions[data.id]) then count = count + 1 end
+		end
+		countText = count == 1 and "1 toy selected" or (count .. " toys selected")
+	else
+		-- "Active" is owned toys pooled into rotation -- always scoped to
+		-- rcToys/rcOptions, the live per-toy state --
+		local active = 0
+		for i = 1, #rcToys do
+			local data = rcToys[i]
+			if data.owned then
+				local opt = rcOptions[data.id]
+				local entry = opt and opt[tag]
+				if entry and entry.list and entry.pool then active = active + 1 end
+			end
+		end
+		-- "Total" is every toy in the set's list, owned or not. Shipped
+		-- sets read their total straight from the static defaults catalog
+		-- (RC_DEFAULT_TOY_LISTS/PlayerHasToy) so it's accurate even with
+		-- "Show All Toys" off, which leaves uncollected toys out of
+		-- rcToys/rcOptions entirely. Custom sets have no such catalog, so
+		-- they fall back to whatever toys are currently scanned in --
+		-- best effort, and the reason custom sets never get the green
+		-- "fully collected" treatment below --
+		local total, uncollected = 0, false
+		if IsShippedTag(tag) then
+			for id, list in pairs(RC_DEFAULT_TOY_LISTS) do
+				if list[tag] then
+					total = total + 1
+					if not PlayerHasToy(id) then uncollected = true end
+				end
+			end
+		else
+			for i = 1, #rcToys do
+				local data = rcToys[i]
+				local opt = rcOptions[data.id]
+				local entry = opt and opt[tag]
+				if entry and entry.list then
+					total = total + 1
+					if not data.owned then uncollected = true end
+				end
+			end
+		end
+		local totalPart = total .. " toys"
+		if IsShippedTag(tag) and total > 0 and not uncollected then
+			totalPart = GREEN_FONT_COLOR:WrapTextInColorCode(totalPart)
+		end
+		countText = active .. "/" .. totalPart .. " active"
+	end
+	GameTooltip:AddLine(countText, 0.7, 0.7, 0.7)
+	GameTooltip:Show()
+end
+
+-- Painting/unpainting a custom tag on one toy. Adding seeds pool = true
+-- so a newly tagged toy is immediately active in that tag's rotation,
+-- matching how shipped defaults seed; removing drops the whole entry to
+-- keep saves sparse --
+local function ToggleCustomToyTag(toyID, tag)
+	local opt = rcOptions[toyID]
+	if not opt then
+		opt = {}
+		rcOptions[toyID] = opt
+	end
+	local entry = opt[tag]
+	if entry and entry.list then
+		opt[tag] = nil
+	else
+		opt[tag] = {list = true, pool = true}
+	end
+	SelectToyCategory(rcCurrentCategory)
+end
+
+-- Config-mode-only editing of a shipped tag's assignment; unlike custom
+-- tags the entry is kept on removal, preserving the toy's pool state
+-- exactly like unchecking it in the config-mode grid does --
+local function ToggleShippedToyTag(toyID, tag)
+	local opt = rcOptions[toyID]
+	if not opt then
+		opt = {}
+		rcOptions[toyID] = opt
+	end
+	local entry = opt[tag]
+	if not entry then
+		opt[tag] = {list = true, pool = true}
+	else
+		entry.list = not entry.list
+	end
+	SelectToyCategory(rcCurrentCategory)
+end
+
+local function AddCustomTag(name, applyToToyID)
+	table.insert(rcSettings.customTags, name)
+	if applyToToyID then
+		ToggleCustomToyTag(applyToToyID, name)
+	end
+	RebuildTagRail()
+	if not applyToToyID then
+		-- Created from the rail button: jump straight into the new (empty)
+		-- tag, ready to be filled via right-click from other views --
+		SelectToyCategory(name)
+	end
+end
+
+local function RenameCustomTag(oldName, newName)
+	for i, t in ipairs(rcSettings.customTags) do
+		if t == oldName then
+			rcSettings.customTags[i] = newName
+			break
+		end
+	end
+	for _, opt in pairs(rcOptions) do
+		if type(opt) == "table" and opt[oldName] ~= nil then
+			opt[newName] = opt[oldName]
+			opt[oldName] = nil
+		end
+	end
+	-- Carry the macro across the rename: move the enabled flag, retire
+	-- the old name's macro and rotation state, and (if it was active)
+	-- bring the macro back up under the new name [ReleaseSetRotationState
+	-- and the pool functions are globals defined further down] --
+	if rcSettings.categoryEnabled[oldName] ~= nil then
+		rcSettings.categoryEnabled[newName] = rcSettings.categoryEnabled[oldName]
+		rcSettings.categoryEnabled[oldName] = nil
+	end
+	if rcSettings.hiddenSets[oldName] then
+		rcSettings.hiddenSets[newName] = true
+		rcSettings.hiddenSets[oldName] = nil
+	end
+	DeleteCategoryMacro(oldName)
+	ReleaseSetRotationState(oldName)
+	if rcSettings.categoryEnabled[newName] then
+		RefreshCategoryPool(newName)
+		SelectRandomCosplayToy(newName)
+	end
+	if rcCurrentCategory == oldName then
+		rcCurrentCategory = newName
+	end
+	RebuildTagRail()
+	SelectToyCategory(rcCurrentCategory)
+end
+
+local function DeleteCustomTag(name)
+	for i, t in ipairs(rcSettings.customTags) do
+		if t == name then
+			table.remove(rcSettings.customTags, i)
+			break
+		end
+	end
+	for _, opt in pairs(rcOptions) do
+		if type(opt) == "table" then
+			opt[name] = nil
+		end
+	end
+	-- Retire the set's macro and settings along with it --
+	rcSettings.categoryEnabled[name] = nil
+	rcSettings.hiddenSets[name] = nil
+	DeleteCategoryMacro(name)
+	ReleaseSetRotationState(name)
+	RebuildTagRail()
+	-- SelectToyCategory falls back to a sane default if the deleted tag
+	-- was the one being viewed --
+	SelectToyCategory(rcCurrentCategory)
+end
+
+-- The rebirth of the old "Any" idea, as a one-shot copy instead of a
+-- live union: pulls every toy that's list-true under sourceTag into
+-- targetTag, carrying over sourceTag's pool (active) flag for those
+-- toys. Merges rather than replaces -- toys already in targetTag but
+-- not in sourceTag are left untouched --
+local function InheritSetInto(targetTag, sourceTag)
+	for _, opt in pairs(rcOptions) do
+		if type(opt) == "table" then
+			local srcEntry = opt[sourceTag]
+			if srcEntry and srcEntry.list then
+				opt[targetTag] = {list = true, pool = srcEntry.pool and true or false}
+			end
+		end
+	end
+	if rcSettings.categoryEnabled[targetTag] then
+		RefreshCategoryPool(targetTag)
+	end
+	SelectToyCategory(rcCurrentCategory)
+end
+
+-- StaticPopup moved its editbox behind a getter in recent clients;
+-- support both so a client-version bump doesn't silently break tags --
+local function GetDialogEditBox(dialog)
+	return dialog.GetEditBox and dialog:GetEditBox() or dialog.editBox
+end
+
+StaticPopupDialogs["RANDOMCOSPLAY_NEW_TAG"] = {
+	text = "Name the new set:",
+	button1 = ACCEPT,
+	button2 = CANCEL,
+	hasEditBox = 1,
+	maxLetters = 24,
+	OnAccept = function(dialog, data)
+		local name = ValidateNewTagName(GetDialogEditBox(dialog):GetText())
+		if name then
+			AddCustomTag(name, data and data.toyID)
+		end
+	end,
+	EditBoxOnEnterPressed = function(editBox)
+		local dialog = editBox:GetParent()
+		local name = ValidateNewTagName(editBox:GetText())
+		if name then
+			AddCustomTag(name, dialog.data and dialog.data.toyID)
+		end
+		dialog:Hide()
+	end,
+	EditBoxOnEscapePressed = function(editBox) editBox:GetParent():Hide() end,
+	timeout = 0,
+	whileDead = 1,
+	hideOnEscape = 1,
+}
+
+StaticPopupDialogs["RANDOMCOSPLAY_RENAME_TAG"] = {
+	text = 'Rename set "%s" to:',
+	button1 = ACCEPT,
+	button2 = CANCEL,
+	hasEditBox = 1,
+	maxLetters = 24,
+	OnShow = function(dialog, data)
+		local editBox = GetDialogEditBox(dialog)
+		editBox:SetText(data or "")
+		editBox:HighlightText()
+	end,
+	OnAccept = function(dialog, data)
+		local name = ValidateNewTagName(GetDialogEditBox(dialog):GetText())
+		if name then
+			RenameCustomTag(data, name)
+		end
+	end,
+	EditBoxOnEnterPressed = function(editBox)
+		local dialog = editBox:GetParent()
+		local name = ValidateNewTagName(editBox:GetText())
+		if name then
+			RenameCustomTag(dialog.data, name)
+		end
+		dialog:Hide()
+	end,
+	EditBoxOnEscapePressed = function(editBox) editBox:GetParent():Hide() end,
+	timeout = 0,
+	whileDead = 1,
+	hideOnEscape = 1,
+}
+
+StaticPopupDialogs["RANDOMCOSPLAY_DELETE_TAG"] = {
+	text = 'Delete set "%s"? Toys keep their other sets.',
+	button1 = OKAY,
+	button2 = CANCEL,
+	OnAccept = function(dialog, data)
+		DeleteCustomTag(data)
+	end,
+	timeout = 0,
+	whileDead = 1,
+	hideOnEscape = 1,
+}
+
+-- Right-click menu on a toy cell: the user's custom sets as checkboxes
+-- plus "New set..."; in config mode the shipped set assignments appear
+-- too (they're locked otherwise) --
+function OpenToyTagMenu(cellButton)
+	local toyID = cellButton.toyID
+	local toy = rcToysByID[toyID]
+	MenuUtil.CreateContextMenu(cellButton, function(owner, rootDescription)
+		rootDescription:CreateTitle(toy and toy.name or "Toy")
+		for _, tag in ipairs(GetCustomTags()) do
+			rootDescription:CreateCheckbox(CustomSetLabel(tag),
+				function() return ToyHasTag(toyID, tag) end,
+				function() ToggleCustomToyTag(toyID, tag) end)
+		end
+		rootDescription:CreateButton("New set...", function()
+			StaticPopup_Show("RANDOMCOSPLAY_NEW_TAG", nil, nil, {toyID = toyID})
+		end)
+		if rcConfigMode then
+			rootDescription:CreateDivider()
+			rootDescription:CreateTitle("Default sets")
+			for _, tag in ipairs(RC_DEFAULT_TAGS) do
+				rootDescription:CreateCheckbox(tag,
+					function() return ToyHasTag(toyID, tag) end,
+					function() ToggleShippedToyTag(toyID, tag) end)
+			end
+		end
+	end)
+end
+
+-- Right-click menu on a custom tag's rail entry --
+function OpenRailTagMenu(railButton)
+	local tag = railButton.tagName
+	MenuUtil.CreateContextMenu(railButton, function(owner, rootDescription)
+		rootDescription:CreateTitle(tag)
+		-- "Inherit" flies out into every other set on hover; picking one
+		-- merges its toys (and their active/pool state) into this set --
+		local inheritMenu = rootDescription:CreateButton("Inherit")
+		inheritMenu:CreateButton("All", function() InheritSetInto(tag, "All") end)
+		for _, group in ipairs(DEFAULT_SET_GROUPS) do
+			inheritMenu:CreateTitle(group.header)
+			for _, srcTag in ipairs(group.tags) do
+				local button = inheritMenu:CreateButton("   " .. srcTag, function() InheritSetInto(tag, srcTag) end)
+				-- Same info the rail's hover tooltip shows, minus the toy
+				-- count -- just the name and its CATEGORY_DESCRIPTIONS blurb.
+				-- Anchors bottom-left by default (the menu system's own
+				-- placement); a bottom-center attempt via SetPoint inside
+				-- this callback got silently overridden, and a hand-wired
+				-- OnEnter/OnLeave replacement via AddInitializer/HookScript
+				-- killed the tooltip outright -- both reverted. Back to this
+				-- known-working version until there's a verified way to
+				-- reposition it --
+				button:SetTooltip(function(tooltip)
+					GameTooltip_SetTitle(tooltip, srcTag)
+					local desc = CATEGORY_DESCRIPTIONS[srcTag]
+					if desc and desc ~= "" then
+						GameTooltip_AddNormalLine(tooltip, desc)
+					end
+				end)
+			end
+		end
+		local otherCustomTags = GetCustomTags()
+		if #otherCustomTags > 0 then
+			inheritMenu:CreateDivider()
+			for _, srcTag in ipairs(otherCustomTags) do
+				if srcTag ~= tag then
+					inheritMenu:CreateButton(CustomSetLabel(srcTag), function()
+						InheritSetInto(tag, srcTag)
+					end)
+				end
+			end
+		end
+		rootDescription:CreateDivider()
+		rootDescription:CreateButton("Rename...", function()
+			StaticPopup_Show("RANDOMCOSPLAY_RENAME_TAG", tag, nil, tag)
+		end)
+		rootDescription:CreateButton("Delete", function()
+			StaticPopup_Show("RANDOMCOSPLAY_DELETE_TAG", tag, nil, tag)
+		end)
+	end)
+end
+
+-- Description [its own line in the header band, above the Sets button
+-- and the search box]
+local rcDesc = rcTabToys:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+rcDesc:SetPoint("TOPLEFT", rcContent, "TOPLEFT", 15, -48)
+rcDesc:SetPoint("RIGHT", rcContent, "TOPRIGHT", -15, 0)
+rcDesc:SetJustifyH("LEFT")
+rcDesc:SetText(rcConfigMode
+	and "Toggle which toys are candidates for the selected set's list. Right-click a toy for its sets."
+	or "Choose a set, toggle with Left-click, config with Right-click.")
+rcDesc:SetFont("Fonts\\FRIZQT__.TTF", 13)
+
+-- Show-all-toys setting [beside the search box, over the grid; wired up
+-- below, once BuildToyList/RebuildToyRows exist]
 local rcShowAllToysCheck = CreateFrame("CheckButton", nil, rcTabToys, "UICheckButtonTemplate")
-rcShowAllToysCheck:SetPoint("LEFT", rcSearchBox, "RIGHT", 20, 0)
+rcShowAllToysCheck:SetPoint("LEFT", rcSearchBox, "RIGHT", 14, 0)
 rcShowAllToysCheck:SetSize(25, 25)
-rcShowAllToysCheck.Text:SetText("  Include uncollected toys")
+rcShowAllToysCheck.Text:SetText("  Uncollected")
 rcShowAllToysCheck.Text:SetTextColor(1, 1, 1, 1)
 rcShowAllToysCheck.Text:SetFont("Fonts\\FRIZQT__.TTF", 12)
 
--- Scroll Frame
+-- Sort the player's Toy Box favorites to the top of the grid [wired up
+-- below alongside the show-all toggle] --
+local rcFavoritesFirstCheck = CreateFrame("CheckButton", nil, rcTabToys, "UICheckButtonTemplate")
+rcFavoritesFirstCheck:SetPoint("LEFT", rcShowAllToysCheck.Text, "RIGHT", 12, 0)
+rcFavoritesFirstCheck:SetSize(25, 25)
+rcFavoritesFirstCheck.Text:SetText("  Favorites first")
+rcFavoritesFirstCheck.Text:SetTextColor(1, 1, 1, 1)
+rcFavoritesFirstCheck.Text:SetFont("Fonts\\FRIZQT__.TTF", 12)
+
+-- Scroll Frame [starts to the right of the set rail, with breathing
+-- room so the grid doesn't crowd the rail's edge]
 local rcOptionsScroll = CreateFrame("ScrollFrame", nil, rcTabToys, "UIPanelScrollFrameTemplate")
-rcOptionsScroll:SetPoint("TOPLEFT", 0, -58)
-rcOptionsScroll:SetPoint("BOTTOMRIGHT", -20, 50)
+rcOptionsScroll:SetPoint("TOPLEFT", RAIL_WIDTH + 25, -28)
+-- 45, not lower: rcDivider hangs 10px below this frame and must clear
+-- the Select/Deselect buttons (top edge at y=30) --
+rcOptionsScroll:SetPoint("BOTTOMRIGHT", -20, 45)
 
 -- Divider
 local rcDivider = rcOptionsScroll:CreateLine()
-rcDivider:SetStartPoint("BOTTOMLEFT", 20, -10)
+rcDivider:SetStartPoint("BOTTOMLEFT", 0, -10)
 rcDivider:SetEndPoint("BOTTOMRIGHT", 0, -10)
 rcDivider:SetColorTexture(0.25, 0.25, 0.25, 1)
 rcDivider:SetThickness(1.2)
@@ -493,7 +1324,7 @@ rcDivider:SetThickness(1.2)
 -- Scroll Frame child
 local rcScrollChild = CreateFrame("Frame")
 rcOptionsScroll:SetScrollChild(rcScrollChild)
-rcScrollChild:SetWidth(COMMON_WIDTH-55)
+rcScrollChild:SetWidth(COMMON_WIDTH - 65 - RAIL_WIDTH)
 rcScrollChild:SetHeight(1)
 
 --------------------------------------------------------------------
@@ -504,12 +1335,28 @@ rcScrollChild:SetHeight(1)
 --------------------------------------------------------------------
 
 local COLS = 3
-local GRID_WIDTH = COMMON_WIDTH-55
+local GRID_WIDTH = COMMON_WIDTH - 65 - RAIL_WIDTH
 local COL_OFFSET = math.floor(GRID_WIDTH / COLS)
 local ROW_WIDTH, ROW_HEIGHT, ROW_STEP, ICON_SIZE = COL_OFFSET - 6, 42, 44, 28
 
 local function PlayCheckboxSound(self)
 	PlaySound(SOUNDKIT[self:GetChecked() and "IG_MAINMENU_OPTION_CHECKBOX_ON" or "IG_MAINMENU_OPTION_CHECKBOX_OFF"])
+end
+
+-- Sole visual for the checked state (the cells deliberately set no
+-- checked texture -- a glow over the icon was too loud): frames the
+-- whole cell, border and background both, so a checked toy is obviously
+-- checked without anything covering its icon.
+local DEFAULT_BORDER_COLOR = {0.3, 0.3, 0.3, 1}
+local SELECTED_BORDER_COLOR = {1, 0.82, 0, 1}
+local function UpdateToyCellSelection(f)
+	local selected = f:GetChecked() and true or false
+	local color = selected and SELECTED_BORDER_COLOR or DEFAULT_BORDER_COLOR
+	f.borderTop:SetColorTexture(unpack(color))
+	f.borderBottom:SetColorTexture(unpack(color))
+	f.borderLeft:SetColorTexture(unpack(color))
+	f.borderRight:SetColorTexture(unpack(color))
+	f.cellBg:SetColorTexture(1, 1, 1, selected and 0.14 or 0.06)
 end
 
 local function CreateToyButtonShell(parent)
@@ -522,24 +1369,30 @@ local function CreateToyButtonShell(parent)
 	f.cellBg:SetAllPoints(f)
 	f.cellBg:SetColorTexture(1, 1, 1, 0.06)
 
-	-- Thin border, same grey tone as the dividers used elsewhere in this UI --
-	local borderColor = {0.3, 0.3, 0.3, 1}
-	local borderTop = f:CreateTexture(nil, "BORDER")
+	-- Thin border, same grey tone as the dividers used elsewhere in this UI
+	-- -- stored on f (not local) so UpdateToyCellSelection can recolor them
+	-- when this cell is checked --
+	local borderColor = DEFAULT_BORDER_COLOR
+	f.borderTop = f:CreateTexture(nil, "BORDER")
+	local borderTop = f.borderTop
 	borderTop:SetColorTexture(unpack(borderColor))
 	borderTop:SetPoint("TOPLEFT", 0, 0)
 	borderTop:SetPoint("TOPRIGHT", 0, 0)
 	borderTop:SetHeight(1)
-	local borderBottom = f:CreateTexture(nil, "BORDER")
+	f.borderBottom = f:CreateTexture(nil, "BORDER")
+	local borderBottom = f.borderBottom
 	borderBottom:SetColorTexture(unpack(borderColor))
 	borderBottom:SetPoint("BOTTOMLEFT", 0, 0)
 	borderBottom:SetPoint("BOTTOMRIGHT", 0, 0)
 	borderBottom:SetHeight(1)
-	local borderLeft = f:CreateTexture(nil, "BORDER")
+	f.borderLeft = f:CreateTexture(nil, "BORDER")
+	local borderLeft = f.borderLeft
 	borderLeft:SetColorTexture(unpack(borderColor))
 	borderLeft:SetPoint("TOPLEFT", 0, 0)
 	borderLeft:SetPoint("BOTTOMLEFT", 0, 0)
 	borderLeft:SetWidth(1)
-	local borderRight = f:CreateTexture(nil, "BORDER")
+	f.borderRight = f:CreateTexture(nil, "BORDER")
+	local borderRight = f.borderRight
 	borderRight:SetColorTexture(unpack(borderColor))
 	borderRight:SetPoint("TOPRIGHT", 0, 0)
 	borderRight:SetPoint("BOTTOMRIGHT", 0, 0)
@@ -547,28 +1400,40 @@ local function CreateToyButtonShell(parent)
 
 	f.icon = f:CreateTexture(nil, "ARTWORK")
 	f.icon:SetSize(ICON_SIZE, ICON_SIZE)
-	f.icon:SetPoint("LEFT", 1, 0)
+	f.icon:SetPoint("LEFT", 3, 0)
 
-	-- Quickslot-style border, same textures OPie uses for its action icons --
+	-- Quickslot-style border, same textures OPie uses for its action icons,
+	-- dimmed to half so the ring doesn't outshine the icon itself --
 	local bg = f:CreateTexture(nil, "BACKGROUND", nil, -1)
 	bg:SetTexture("Interface/Buttons/UI-EmptySlot-Disabled")
 	bg:SetPoint("CENTER", f.icon, "CENTER")
 	bg:SetSize(1.5*ICON_SIZE, 1.5*ICON_SIZE)
+	bg:SetVertexColor(0.5, 0.5, 0.5)
 	local edge = f:CreateTexture(nil, "OVERLAY", nil, -1)
 	edge:SetTexture("Interface/Buttons/UI-Quickslot2")
 	edge:SetSize(1.625*ICON_SIZE, 1.625*ICON_SIZE)
 	edge:SetPoint("CENTER", f.icon, "CENTER", 0.25, -0.25)
+	edge:SetVertexColor(0.5, 0.5, 0.5)
 	local mask = f:CreateMaskTexture()
 	mask:SetTexture("Interface/FrameGeneral/UIFrameIconMask")
 	mask:SetAllPoints(f.icon)
 	f.icon:AddMaskTexture(mask)
 
+	-- Toy Box favorite star, riding the icon's top-left corner -- same
+	-- texture the Collections Journal stamps on favorites. Shown per-toy
+	-- in RebuildToyRows --
+	f.favorite = f:CreateTexture(nil, "OVERLAY")
+	f.favorite:SetTexture("Interface/Common/FavoritesIcon")
+	f.favorite:SetSize(18, 18)
+	f.favorite:SetPoint("CENTER", f.icon, "TOPLEFT", 3, -3)
+	f.favorite:Hide()
+
+	-- Hover highlight only -- no checked glow over the icon; selected
+	-- state is carried entirely by the cell border and background (see
+	-- UpdateToyCellSelection) --
 	f:SetHighlightTexture("Interface/Buttons/ButtonHilight-Square")
 	f:GetHighlightTexture():SetBlendMode("ADD")
 	f:GetHighlightTexture():SetAllPoints(f.icon)
-	f:SetCheckedTexture("Interface/Buttons/CheckButtonHilight")
-	f:GetCheckedTexture():SetBlendMode("ADD")
-	f:GetCheckedTexture():SetAllPoints(f.icon)
 
 	-- Full width of the column, allowed to wrap to a second line instead
 	-- of being truncated. In config mode, a small tag line sits below it
@@ -582,34 +1447,54 @@ local function CreateToyButtonShell(parent)
 	if rcConfigMode then
 		f.name:SetHeight(ROW_HEIGHT - 14)
 		f.name:SetJustifyV("TOP")
-		f.name:SetPoint("TOPLEFT", ICON_SIZE + 5, -2)
+		f.name:SetPoint("TOPLEFT", ICON_SIZE + 7, -2)
 	else
 		f.name:SetHeight(ROW_HEIGHT - 4)
 		f.name:SetJustifyV("MIDDLE")
-		f.name:SetPoint("LEFT", ICON_SIZE + 5, 0)
+		f.name:SetPoint("LEFT", ICON_SIZE + 7, 0)
 	end
 
 	-- Abbreviation tags are only meaningful while curating lists in config
 	-- mode -- outside it they're just clutter, so the fontstring is never
 	-- shown (and RebuildToyRows skips computing its text entirely) --
 	f.tags = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-	f.tags:SetPoint("BOTTOMLEFT", ICON_SIZE + 5, 2)
+	f.tags:SetPoint("BOTTOMLEFT", ICON_SIZE + 7, 2)
 	f.tags:SetPoint("RIGHT", -2, 0)
 	f.tags:SetJustifyH("LEFT")
 	f.tags:SetShown(rcConfigMode)
 
 	f:SetScript("OnEnter", function(self)
-		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetOwner(self, "ANCHOR_NONE")
+		GameTooltip:SetPoint("TOPLEFT", self, "TOPRIGHT")
 		GameTooltip:SetToyByItemID(self.toyID)
 		GameTooltip:Show()
 	end)
 	f:SetScript("OnLeave", function() GameTooltip:Hide() end)
-	f:SetScript("OnClick", function(self)
+	f:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	f:SetScript("OnClick", function(self, mouseButton)
+		if mouseButton == "RightButton" then
+			-- A CheckButton flips its checked state on ANY registered click
+			-- before OnClick runs -- undo that, right-click is menu-only --
+			self:SetChecked(not self:GetChecked())
+			UpdateToyCellSelection(self)
+			OpenToyTagMenu(self)
+			return
+		end
+		if rcCurrentCategory == UNTAGGED or rcCurrentCategory == "Any" then
+			-- Pure filter views, nothing stored under either name -- No
+			-- Set has no pool to toggle, and Any is fully derived from
+			-- whichever sets are enabled; right-click a toy's own set(s)
+			-- from another view to change what lands here --
+			self:SetChecked(false)
+			UpdateToyCellSelection(self)
+			return
+		end
 		if not self.owned and not rcConfigMode then
 			-- Uncollected toys can only be pre-added to a category's list
 			-- (config mode), not activated in its pool -- you can't use
 			-- a toy you don't have yet --
 			self:SetChecked(false)
+			UpdateToyCellSelection(self)
 			return
 		end
 		PlayCheckboxSound(self)
@@ -628,7 +1513,7 @@ local function CreateToyButtonShell(parent)
 		else
 			entry.pool = self:GetChecked() and true or false
 		end
-		RefreshMacroTabCounts()
+		UpdateToyCellSelection(self)
 		if not rcConfigMode then
 			ReflowToyGrid()
 		end
@@ -650,6 +1535,73 @@ end
 -- Positions only the rows matching the current search text, in order,
 -- and hides the rest. Select All / Deselect All still act on every toy.
 --------------------------------------------------------------------
+
+-- Shown when the grid comes up empty -- mostly so a brand-new custom
+-- tag explains how to fill itself instead of just sitting blank --
+local rcEmptyHint = rcTabToys:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+rcEmptyHint:SetPoint("CENTER", rcOptionsScroll, "CENTER", 0, 20)
+rcEmptyHint:SetJustifyH("CENTER")
+rcEmptyHint:Hide()
+
+-- Search also matches a toy's tooltip text -- both its compact tooltip
+-- lines (flavor text, "Use:" line) AND its linked spell's full
+-- description, which is where most of the actual detail lives (a
+-- toy's own tooltip line is often just a short "Use:" summary; the
+-- spell description behind it -- data.spellId, already resolved in
+-- BuildToyList -- is the fuller text, and is what a word like "cook"/
+-- "cooking" is actually far more likely to appear in). Neither source
+-- is cheap to fetch, so the combined text is memoized per toy the first
+-- time it's needed -- a search box redraw shouldn't be re-querying on
+-- every keystroke for toys whose name already matched (the "or" below
+-- short-circuits past this call whenever it can). Only cached once both
+-- sources have actually resolved; toys still loading are retried on the
+-- next search rather than getting stuck with a half-empty cache entry --
+local rcToyTooltipTextCache = {}
+local function GetToyTooltipText(toyID, spellId)
+	local cached = rcToyTooltipTextCache[toyID]
+	if cached then return cached end
+	local parts = {}
+	local haveTooltip = false
+	local info = C_TooltipInfo.GetToyByItemID(toyID)
+	if info and info.lines then
+		haveTooltip = true
+		for _, line in ipairs(info.lines) do
+			if line.leftText then table.insert(parts, line.leftText) end
+			if line.rightText then table.insert(parts, line.rightText) end
+		end
+	end
+	local haveDesc = not spellId
+	if spellId then
+		local desc = C_Spell.GetSpellDescription(spellId)
+		if desc and desc ~= "" then
+			table.insert(parts, desc)
+			haveDesc = true
+		end
+	end
+	local text = table.concat(parts, " "):lower()
+	if haveTooltip and haveDesc then
+		rcToyTooltipTextCache[toyID] = text
+	end
+	return text
+end
+
+-- Search also matches by set/tag name -- e.g. typing "flair" turns up
+-- every toy currently in the Flair set, regardless of which view you're
+-- browsing. Only sets the toy actually belongs to (list = true) count --
+local function ToyMatchesSetNameSearch(toyID, query)
+	local opt = rcOptions[toyID]
+	if not opt then return false end
+	for _, tag in ipairs(RC_DEFAULT_TAGS) do
+		local e = opt[tag]
+		if e and e.list and tag:lower():find(query, 1, true) then return true end
+	end
+	for _, tag in ipairs(GetCustomTags()) do
+		local e = opt[tag]
+		if e and e.list and tag:lower():find(query, 1, true) then return true end
+	end
+	return false
+end
+
 function ReflowToyGrid()
 	local query = rcSearchBox:GetText():lower()
 	local shown = 0
@@ -657,8 +1609,22 @@ function ReflowToyGrid()
 		local row = rcToyButtons[i]
 		local data = rcToys[i]
 		local matchesSearch = query == "" or data.name:lower():find(query, 1, true)
+			or GetToyTooltipText(data.id, data.spellId):find(query, 1, true)
+			or ToyMatchesSetNameSearch(data.id, query)
 		local inList = true
-		if not rcConfigMode then
+		if rcCurrentCategory == UNTAGGED then
+			-- The one filter that applies in config mode too -- its whole
+			-- point is spotting toys that slipped through curation --
+			inList = ToyIsUntagged(rcOptions[data.id])
+		elseif rcCurrentCategory == "Any" then
+			inList = IsToyInAny(rcOptions[data.id])
+		else
+			-- Filters in config mode too now -- selecting a set (any set
+			-- but All) reviews just what's already checked into its list,
+			-- same as normal mode. All's list is forced true for every
+			-- toy (see SyncNewToysIntoOptions), so selecting All is what
+			-- gets you the unfiltered "browse everything, check new toys
+			-- into a category" view while curating --
 			local opt = rcOptions[data.id]
 			local entry = opt and opt[rcCurrentCategory]
 			inList = entry and entry.list and true or false
@@ -675,6 +1641,24 @@ function ReflowToyGrid()
 		end
 	end
 	rcScrollChild:SetHeight(math.max(1, math.ceil(shown / COLS) * ROW_STEP))
+
+	if shown == 0 then
+		local railBtn = rcRailButtonByTag[rcCurrentCategory]
+		if query ~= "" then
+			rcEmptyHint:SetText("No matching toys.")
+		elseif rcCurrentCategory == UNTAGGED then
+			rcEmptyHint:SetText("Every toy is in at least one set.")
+		elseif rcCurrentCategory == "Any" then
+			rcEmptyHint:SetText("No set is currently maintaining a macro.")
+		elseif railBtn and railBtn.isCustom then
+			rcEmptyHint:SetText('No toys in "' .. rcCurrentCategory .. '" yet.\n\nRight-click any toy in another view\nto add/remove to your sets.')
+		else
+			rcEmptyHint:SetText("No toys here yet.")
+		end
+		rcEmptyHint:Show()
+	else
+		rcEmptyHint:Hide()
+	end
 end
 rcSearchBox:SetScript("OnTextChanged", function(self)
 	SearchBoxTemplate_OnTextChanged(self)
@@ -693,21 +1677,35 @@ local function RebuildToyRows()
 		f.owned = data.owned
 		f.icon:SetTexture(data.icon)
 		f.icon:SetDesaturated(not data.owned)
+		f.favorite:SetShown(data.favorited and true or false)
 		f.name:SetText(data.name)
 		f.name:SetTextColor(data.owned and 1 or 0.5, data.owned and 1 or 0.5, data.owned and 1 or 0.5)
 		local opt = rcOptions[data.id]
-		local entry = opt and opt[rcCurrentCategory]
-		local flag = entry and (rcConfigMode and entry.list or entry.pool)
+		local flag
+		if rcCurrentCategory == "Any" then
+			flag = IsToyInAny(opt)
+		else
+			local entry = opt and opt[rcCurrentCategory]
+			flag = entry and (rcConfigMode and entry.list or entry.pool)
+		end
 		f:SetChecked((data.owned or rcConfigMode) and flag and true or false)
+		UpdateToyCellSelection(f)
 
 		if rcConfigMode then
+			-- Iterating RC_DEFAULT_TAGS rather than CATEGORIES also keeps
+			-- "All" out of this line -- every toy has it, so it says nothing --
 			local otherCats = {}
 			if opt then
-				for _, c in ipairs(CATEGORIES) do
+				for _, c in ipairs(RC_DEFAULT_TAGS) do
 					if c ~= rcCurrentCategory then
 						local e = opt[c]
-						local v = e and (rcConfigMode and e.list or e.pool)
-						if v then table.insert(otherCats, CATEGORY_ABBR[c] or c) end
+						if e and e.list then table.insert(otherCats, CATEGORY_ABBR[c] or c) end
+					end
+				end
+				for _, c in ipairs(GetCustomTags()) do
+					if c ~= rcCurrentCategory then
+						local e = opt[c]
+						if e and e.list then table.insert(otherCats, c) end
 					end
 				end
 			end
@@ -718,19 +1716,36 @@ local function RebuildToyRows()
 		rcToyButtons[i]:Hide()
 	end
 	ReflowToyGrid()
-	RefreshMacroTabCounts()
 end
 
-for _, cat in ipairs(CATEGORIES) do
-	rcCategoryButtons[cat]:SetScript("OnClick", function(self)
-		rcCurrentCategory = cat
-		for c, b in pairs(rcCategoryButtons) do
-			if c == cat then b:LockHighlight() else b:UnlockHighlight() end
+-- Global so closures compiled earlier in the file can call it by name --
+-- Lua resolves that lookup at call time, not when they were created --
+function SelectToyCategory(tag)
+	-- Falls back to a sane view when asked for a set with no rail entry
+	-- (just hidden via the Sets menu, or a custom set that was just
+	-- deleted): "All" when visible, else the first entry still in the
+	-- rail --
+	if not rcRailButtonByTag[tag] then
+		tag = rcConfigMode and "Full" or "All"
+		if not rcRailButtonByTag[tag] then
+			-- Even "All" is hidden -- take the rail's topmost entry
+			-- (rcRailButtons is in display order) --
+			for _, b in ipairs(rcRailButtons) do
+				if b:IsShown() then tag = b.tagName break end
+			end
 		end
-		RebuildToyRows()
-	end)
+	end
+	rcCurrentCategory = tag
+	for name, b in pairs(rcRailButtonByTag) do
+		if name == tag then b:LockHighlight() else b:UnlockHighlight() end
+	end
+	RebuildToyRows()
 end
-rcCategoryButtons[rcCurrentCategory]:LockHighlight()
+
+-- First build of the rail: custom tags aren't loaded yet (saved
+-- variables arrive at ADDON_LOADED, which rebuilds), but this puts the
+-- shipped tags up and applies the initial selection highlight --
+RebuildTagRail()
 
 local function SyncNewToysIntoOptions()
 	for i = 1, #rcToys do
@@ -746,22 +1761,27 @@ local function SyncNewToysIntoOptions()
 			opt = {}
 			rcOptions[id] = opt
 		end
+		-- "Any" is fully derived (see GetAnyToyIds) -- it never stores
+		-- per-toy data of its own, so wipe any stale entry an old save
+		-- (from when it briefly had its own storage) might still carry --
+		opt["Any"] = nil
 		for _, cat in ipairs(CATEGORIES) do
-			if cat == "Any" then
-				-- "Any" has no per-toy data of its own at all -- its pool
-				-- is fully derived from the other categories every time
-				-- it's needed (see GetAnyToyIds), so there's nothing to
-				-- store or migrate, and any stale entry gets wiped --
-				opt[cat] = nil
-			else
+			do
 				local entry = opt[cat]
 				if type(entry) == "boolean" then
 					-- migrate from the single-flag-per-category format
 					opt[cat] = {list = entry, pool = entry}
 				elseif type(entry) ~= "table" then
+					-- First time we've seen this toy in this category (fresh
+					-- install, or a toy just acquired). Seed both flags from the
+					-- shipped default: list = true makes it a candidate, and
+					-- pool = true activates it straight into rotation, so an
+					-- enabled category works out of the box instead of showing
+					-- an empty pool until the user hand-toggles every toy. Toys
+					-- not shipped in this category seed to false/false as before.
 					local shipped = RC_DEFAULT_TOY_LISTS[id]
 					local seedList = shipped and shipped[cat] or false
-					opt[cat] = {list = seedList, pool = false}
+					opt[cat] = {list = seedList, pool = seedList}
 				else
 					if entry.list == nil then entry.list = false end
 					if entry.pool == nil then entry.pool = false end
@@ -772,6 +1792,37 @@ local function SyncNewToysIntoOptions()
 				-- list", so nothing needs to be individually checked into it --
 				if cat == "All" then
 					opt[cat].list = true
+				end
+			end
+		end
+
+		-- Shipped tag membership is curated via the defaults file and
+		-- locked in the UI, so it's authoritative on every load -- NOT
+		-- just seeded at first sight like it used to be. Without this, a
+		-- defaults update never reaches an existing save: entries seeded
+		-- under an older defaults file kept their stale list flags
+		-- forever (the "shipped six show nothing on machines with old
+		-- saved variables" bug). Pool stays the player's own: preserved
+		-- wherever the toy keeps its tag, seeded active when a defaults
+		-- update newly grants one. Config mode is exempt from the
+		-- reconcile -- that's where the defaults themselves get curated,
+		-- and forcing them back on every load would wipe un-exported
+		-- work between Export Defaults runs.
+		local shipped = RC_DEFAULT_TOY_LISTS[id]
+		for _, tag in ipairs(RC_DEFAULT_TAGS) do
+			local shouldHave = shipped and shipped[tag] and true or false
+			local entry = opt[tag]
+			if not entry then
+				-- First sight of this toy/tag pair (tags beyond the six
+				-- macro categories stay sparse -- no entry until one is
+				-- warranted) --
+				if shouldHave then
+					opt[tag] = {list = true, pool = true}
+				end
+			elseif not rcConfigMode and (entry.list and true or false) ~= shouldHave then
+				entry.list = shouldHave
+				if shouldHave then
+					entry.pool = true
 				end
 			end
 		end
@@ -813,15 +1864,25 @@ rcShowAllToysCheck:SetScript("OnClick", function(self)
 	RebuildToyRows()
 end)
 
+rcFavoritesFirstCheck:SetScript("OnClick", function(self)
+	rcSettings.favoritesFirst = self:GetChecked() and true or false
+	-- Only the order changes -- re-sort what's already scanned --
+	SortToyList()
+	RebuildToyRows()
+end)
+
 -- Select All button --
 local rcSelectAll = CreateFrame("Button", nil, rcTabToys, "UIPanelButtonTemplate")
-rcSelectAll:SetPoint("BOTTOMLEFT", 15, 5)
+rcSelectAll:SetPoint("BOTTOMLEFT", RAIL_WIDTH + 30, 5)
 rcSelectAll:SetSize(100, 25)
 rcSelectAll:SetText("Select all")
 -- Bulk-selecting straight from the full collection is too blunt while
 -- curating the list itself -- only offered in pool mode --
 rcSelectAll:SetShown(not rcConfigMode)
 rcSelectAll:SetScript("OnClick", function(self)
+	-- Untagged and Any are pure filter views -- bulk pool edits would
+	-- write entries under a name that must never hold data --
+	if rcCurrentCategory == UNTAGGED or rcCurrentCategory == "Any" then return end
 	for i = 1, #rcToys do
 		local data = rcToys[i]
 		if data.owned then
@@ -838,14 +1899,15 @@ rcSelectAll:SetScript("OnClick", function(self)
 			if rcConfigMode then
 				entry.list = true
 				rcToyButtons[i]:SetChecked(true)
+				UpdateToyCellSelection(rcToyButtons[i])
 			elseif entry.list then
 				-- Pool mode only activates toys already in this category's list --
 				entry.pool = true
 				rcToyButtons[i]:SetChecked(true)
+				UpdateToyCellSelection(rcToyButtons[i])
 			end
 		end
 	end
-	RefreshMacroTabCounts()
 	if not rcConfigMode then
 		ReflowToyGrid()
 	end
@@ -853,11 +1915,12 @@ end)
 
 -- Deselect All button --
 local rcDeselectAll = CreateFrame("Button", nil, rcTabToys, "UIPanelButtonTemplate")
-rcDeselectAll:SetPoint("BOTTOMLEFT", 130, 5)
+rcDeselectAll:SetPoint("BOTTOMLEFT", RAIL_WIDTH + 145, 5)
 rcDeselectAll:SetSize(100, 25)
 rcDeselectAll:SetText("Deselect all")
 rcDeselectAll:SetShown(not rcConfigMode)
 rcDeselectAll:SetScript("OnClick", function(self)
+	if rcCurrentCategory == UNTAGGED or rcCurrentCategory == "Any" then return end
 	for i = 1, #rcToys do
 		local data = rcToys[i]
 		local opt = rcOptions[data.id]
@@ -873,13 +1936,14 @@ rcDeselectAll:SetScript("OnClick", function(self)
 		if rcConfigMode then
 			entry.list = false
 			rcToyButtons[i]:SetChecked(false)
+			UpdateToyCellSelection(rcToyButtons[i])
 		elseif entry.list then
 			-- Pool mode only affects toys already in this category's list --
 			entry.pool = false
 			rcToyButtons[i]:SetChecked(false)
+			UpdateToyCellSelection(rcToyButtons[i])
 		end
 	end
-	RefreshMacroTabCounts()
 	if not rcConfigMode then
 		ReflowToyGrid()
 	end
@@ -909,7 +1973,7 @@ local rcExportHint = rcExportWindow:CreateFontString(nil, "OVERLAY", "GameFontHi
 rcExportHint:SetPoint("TOPLEFT", 12, -30)
 rcExportHint:SetPoint("RIGHT", -12, 0)
 rcExportHint:SetJustifyH("LEFT")
-rcExportHint:SetText("Ctrl+A to select, Ctrl+C to copy -- then paste over the RC_DEFAULT_TOY_LISTS table in RandomCosplayDefaults.lua and /reload.")
+rcExportHint:SetText("Ctrl+A to select, Ctrl+C to copy -- paste the RC_DEFAULT_TOY_LISTS table over the one in RandomCosplayDefaults.lua, and the RC_DEFAULT_TAGS table over the one in RandomCosplay.lua (give new sets a CATEGORY_DESCRIPTIONS blurb), then /reload. Custom sets on this account are exported as shipped sets -- delete any line that shouldn't ship.")
 
 local rcExportScroll = CreateFrame("ScrollFrame", nil, rcExportWindow, "UIPanelScrollFrameTemplate")
 rcExportScroll:SetPoint("TOPLEFT", 12, -50)
@@ -930,9 +1994,32 @@ rcExportClose:SetText("Close")
 rcExportClose:SetScript("OnClick", function() rcExportWindow:Hide() end)
 
 -- Only list membership is exported -- pool is a runtime "currently
--- active" flag, not a curation choice, so it has no place in a shipped
--- default (see the "each pool field defaults to false" rule) --
+-- active" flag, not a curation choice. On import, a shipped list entry
+-- seeds pool to match (see SyncNewToysIntoOptions), so exporting pool
+-- separately would be redundant --
+
+-- Custom tag names can hold anything (spaces, punctuation), so names
+-- that aren't clean Lua identifiers get the ["bracket"] key form --
+local function TagKeyForExport(tag)
+	if tag:match("^[%a_][%w_]*$") then
+		return tag
+	end
+	return string.format("[%q]", tag)
+end
+
 local function BuildDefaultsExportString()
+	-- Shipped tags plus every custom tag on this (dev) account -- which
+	-- is exactly how a tag gets promoted to shipped: curate it as a
+	-- custom tag in config mode, export, paste. A name that shouldn't
+	-- ship just gets deleted from the pasted output --
+	local exportTags = {}
+	for _, tag in ipairs(RC_DEFAULT_TAGS) do
+		table.insert(exportTags, tag)
+	end
+	for _, tag in ipairs(GetCustomTags()) do
+		table.insert(exportTags, tag)
+	end
+
 	local ids = {}
 	for id, opt in pairs(rcOptions) do
 		if type(opt) == "table" then
@@ -941,16 +2028,22 @@ local function BuildDefaultsExportString()
 	end
 	table.sort(ids)
 
-	local lines = {"RC_DEFAULT_TOY_LISTS = {"}
+	local lines = {"RC_DEFAULT_TAGS = {"}
+	for _, tag in ipairs(exportTags) do
+		table.insert(lines, string.format("\t%q,", tag))
+	end
+	table.insert(lines, "}")
+	table.insert(lines, "")
+	table.insert(lines, "RC_DEFAULT_TOY_LISTS = {")
 	for _, id in ipairs(ids) do
 		local opt = rcOptions[id]
 		local catsOut = {}
-		for _, cat in ipairs(CATEGORIES) do
-			-- "All" is always list = true (see SyncNewToysIntoOptions) --
-			-- shipping that for every toy would just be noise --
-			local entry = opt[cat]
-			if cat ~= "All" and entry and entry.list then
-				table.insert(catsOut, cat .. " = true")
+		-- exportTags already excludes "All" (forced list = true on every
+		-- toy -- shipping that would just be noise) --
+		for _, tag in ipairs(exportTags) do
+			local entry = opt[tag]
+			if entry and entry.list then
+				table.insert(catsOut, TagKeyForExport(tag) .. " = true")
 			end
 		end
 		if #catsOut > 0 then
@@ -964,7 +2057,7 @@ local function BuildDefaultsExportString()
 end
 
 local rcExportButton = CreateFrame("Button", nil, rcTabToys, "UIPanelButtonTemplate")
-rcExportButton:SetPoint("BOTTOMLEFT", 15, 5)
+rcExportButton:SetPoint("BOTTOMLEFT", RAIL_WIDTH + 30, 5)
 rcExportButton:SetSize(140, 25)
 rcExportButton:SetText("Export Defaults")
 rcExportButton:SetShown(rcConfigMode)
@@ -989,6 +2082,25 @@ local function EnsureCollectionsLoaded()
 end
 
 --------------------------------------------------------------------
+-- Coalesces a burst of collection-change events into a single rescan a
+-- short debounce later, instead of rescanning once per event. BuildToyList
+-- arms rcSuppressRescanUntil, so the TOYS_UPDATED echoes its own refiltering
+-- produces are ignored (see the note there) rather than looping back in.
+--------------------------------------------------------------------
+local rcRescanScheduled = false
+local function RequestRescan()
+	if rcRescanScheduled then return end
+	rcRescanScheduled = true
+	C_Timer.After(0.2, function()
+		rcRescanScheduled = false
+		if not rcOptions then return end
+		BuildToyList()
+		SyncNewToysIntoOptions()
+		RebuildToyRows()
+	end)
+end
+
+--------------------------------------------------------------------
 -- Init/Awake AddonLoaded Msg Handling & Loading
 --------------------------------------------------------------------
 local rcListener = CreateFrame("Frame")
@@ -1001,6 +2113,16 @@ rcListener:SetScript("OnEvent", function(self, event, arg1)
 		rcOptions = rcOptions or {}
 		rcSettings = rcSettings or {}
 		rcSettings.categoryEnabled = rcSettings.categoryEnabled or {}
+		rcSettings.customTags = rcSettings.customTags or {}
+		-- A custom tag promoted into RC_DEFAULT_TAGS (the dev workflow:
+		-- curate as custom in config mode, export, paste) stops being
+		-- listed as custom here -- its per-toy data lives under the same
+		-- name either way, so nothing else needs to move --
+		for i = #rcSettings.customTags, 1, -1 do
+			if RESERVED_TAG_NAMES[rcSettings.customTags[i]:lower()] then
+				table.remove(rcSettings.customTags, i)
+			end
+		end
 		MigrateCategoryRenames()
 		for _, cat in ipairs(CATEGORIES) do
 			if rcSettings.categoryEnabled[cat] == nil then
@@ -1008,17 +2130,65 @@ rcListener:SetScript("OnEvent", function(self, event, arg1)
 				-- category's macro defaults to inactive --
 				rcSettings.categoryEnabled[cat] = (cat == "Full")
 			end
-			rcMacroCatRows[cat].enable:SetChecked(rcSettings.categoryEnabled[cat])
+		end
+		-- First load with the Sets menu: seed which sets are in use.
+		-- DEFAULT_VISIBLE_SETS stays visible, every other shipped set
+		-- starts hidden; custom sets are always the user's own choice,
+		-- so they start visible --
+		if rcSettings.hiddenSets == nil then
+			rcSettings.hiddenSets = {}
+			local visible = {}
+			for _, tag in ipairs(DEFAULT_VISIBLE_SETS) do visible[tag] = true end
+			for _, tag in ipairs(RAIL_TAGS) do
+				if not visible[tag] then
+					rcSettings.hiddenSets[tag] = true
+				end
+			end
+		end
+		-- Hidden means fully off -- a set hidden by the seed above (or by
+		-- any out-of-band edit) never keeps a macro --
+		for tag in pairs(rcSettings.hiddenSets) do
+			if rcSettings.categoryEnabled[tag] then
+				rcSettings.categoryEnabled[tag] = false
+				DeleteCategoryMacro(tag)
+			end
+		end
+		-- Reconcile the shipped-sets recency order against reality: drop
+		-- anything now hidden or no longer a real shipped tag (renamed/
+		-- removed), then append -- in RC_DEFAULT_TAGS order -- any
+		-- visible shipped tag missing from it (first-ever load, or a
+		-- defaults update that added a new one; both land at the bottom,
+		-- same as any other freshly-shown set) --
+		rcSettings.shippedOrder = rcSettings.shippedOrder or {}
+		for i = #rcSettings.shippedOrder, 1, -1 do
+			local tag = rcSettings.shippedOrder[i]
+			if IsSetHidden(tag) or not IsShippedTag(tag) then
+				table.remove(rcSettings.shippedOrder, i)
+			end
+		end
+		local present = {}
+		for _, tag in ipairs(rcSettings.shippedOrder) do present[tag] = true end
+		for _, tag in ipairs(RC_DEFAULT_TAGS) do
+			if not present[tag] and not IsSetHidden(tag) then
+				table.insert(rcSettings.shippedOrder, tag)
+			end
 		end
 		rcShowAllToysCheck:SetChecked(rcSettings.showAllToys == true)
+		rcFavoritesFirstCheck:SetChecked(rcSettings.favoritesFirst == true)
+		RebuildTagRail() -- custom tags are only known once saved variables load
 		BuildToyList()
 		SyncNewToysIntoOptions()
 		RebuildToyRows()
 		self:UnregisterEvent("ADDON_LOADED")
 	elseif (event == "NEW_TOY_ADDED" or event == "TOYS_UPDATED") and rcOptions then
-		BuildToyList()
-		SyncNewToysIntoOptions()
-		RebuildToyRows()
+		-- TOYS_UPDATED is often just the echo of our own BuildToyList
+		-- refiltering; ignore the ones that land inside the suppression
+		-- window so we don't loop (see rcSuppressRescanUntil). NEW_TOY_ADDED
+		-- is always a genuine change, so it's never suppressed.
+		if event == "TOYS_UPDATED" and GetTime() < rcSuppressRescanUntil then
+			return
+		end
+		RequestRescan()
 	end
 end)
 
@@ -1060,8 +2230,8 @@ end)
 -- Assigned methods to the UI Panel's Confirm/Okay
 --------------------------------------------------------------------
 function RCOptionsOkay()
-	for _, cat in ipairs(CATEGORIES) do
-		if rcSettings.categoryEnabled[cat] then
+	for cat, enabled in pairs(rcSettings.categoryEnabled) do
+		if enabled then
 			RefreshCategoryPool(cat)
 			SelectRandomCosplayToy(cat)
 		end
@@ -1069,36 +2239,105 @@ function RCOptionsOkay()
 end
 
 --------------------------------------------------------------------
--- Per-category rotation state
+-- Per-set rotation state [keyed by set name, populated lazily -- any
+-- set, shipped tag or custom, can drive a macro]
 --------------------------------------------------------------------
 local rcCatList, rcCatSrc, rcCatPrevToy, rcCatCurrentToy = {}, {}, {}, {}
-for _, cat in ipairs(CATEGORIES) do
-	rcCatList[cat] = {}
-	rcCatPrevToy[cat] = -1
+
+-- Wipes everything a set's macro left behind at runtime -- called (by
+-- global name) when a custom tag is renamed or deleted, so a stale
+-- rcCatCurrentToy entry can't resurrect the old name's macro from a
+-- spellcast event --
+function ReleaseSetRotationState(cat)
+	rcCatList[cat] = nil
+	rcCatSrc[cat] = nil
+	rcCatPrevToy[cat] = nil
+	rcCatCurrentToy[cat] = nil
+end
+
+--------------------------------------------------------------------
+-- Some blocked uses (wrong faction, "You can't use that here", toy on
+-- cooldown) reject client-side without firing ANY spellcast event, so
+-- the rotation never learns the press happened and the macro stays
+-- stuck on a dead toy. PostClick on our own secure buttons fires
+-- either way: note the attempt, and if no cast activity for that
+-- category lands shortly after, assume it was silently blocked and
+-- roll past it. Any spellcast event for the current toy (start,
+-- channel, success, failure) clears the pending attempt below.
+--------------------------------------------------------------------
+local rcCatPendingUse = {}
+
+--------------------------------------------------------------------
+-- The invisible secure button a set's macro clicks, created the first
+-- time that set needs one. The frame name goes into the macro body as
+-- "/click <name>", where spaces act as argument separators -- so names
+-- are stripped to alphanumerics, with a numeric suffix if two sets
+-- collide there ("My Tag" vs "MyTag").
+--------------------------------------------------------------------
+local rcCatButtons = {}
+local function EnsureCatButton(cat)
+	local btn = rcCatButtons[cat]
+	if btn then return btn end
+	local base = "rcButton" .. cat:gsub("%W", "")
+	local name = base
+	local n = 2
+	while _G[name] do
+		name = base .. n
+		n = n + 1
+	end
+	btn = CreateFrame("Button", name, nil, "SecureActionButtonTemplate")
+	btn:RegisterForClicks("LeftButtonDown", "LeftButtonUp")
+	btn:SetAttribute("type", "toy")
+	btn:HookScript("PostClick", function()
+		local token = GetTime()
+		rcCatPendingUse[cat] = token
+		C_Timer.After(0.6, function()
+			if rcCatPendingUse[cat] ~= token then return end
+			rcCatPendingUse[cat] = nil
+			-- Macros/attributes can't be rewritten in combat; an
+			-- in-combat press just stays on the same toy, matching the
+			-- existing no-rotation-in-combat behavior --
+			if InCombatLockdown() then return end
+			SelectRandomCosplayToy(cat)
+		end)
+	end)
+	rcCatButtons[cat] = btn
+	return btn
 end
 
 --------------------------------------------------------------------
 -- Generate the list of valid, enabled toys for one category
 --------------------------------------------------------------------
 function RefreshCategoryPool(cat)
+	-- IsToyUsable(id) == false means the client already knows the toy
+	-- can't be used right now (wrong faction, holiday over, etc.) --
+	-- silence it from this rotation only. List/pool membership is
+	-- untouched, so it returns on its own once usable again. Compared
+	-- against false explicitly: anything non-committal from the API
+	-- (uncached item data) counts as usable rather than losing the toy.
+	local list
 	if cat == "Any" then
-		rcCatList[cat] = GetAnyToyIds()
+		-- Already applies the same PlayerHasToy/IsToyUsable filtering --
+		list = GetAnyToyIds()
 	else
-		rcCatList[cat] = {}
+		list = {}
 		for i = 1, #rcToys do
 			local data = rcToys[i]
 			local opt = rcOptions[data.id]
 			local entry = opt and opt[cat]
-			if entry and entry.list and entry.pool and PlayerHasToy(data.id) then
-				table.insert(rcCatList[cat], data.id)
+			if entry and entry.list and entry.pool and PlayerHasToy(data.id)
+					and C_ToyBox.IsToyUsable(data.id) ~= false then
+				table.insert(list, data.id)
 			end
 		end
 	end
+	rcCatList[cat] = list
 
 	if #rcCatList[cat] == 0 then
 		rcCatSrc[cat] = "\n/cry"
 	else
-		rcCatSrc[cat] = "\n/click rcButton" .. cat .. " 1\n/click rcButton" .. cat .. " LeftButton 1"
+		local btnName = EnsureCatButton(cat):GetName()
+		rcCatSrc[cat] = "\n/click " .. btnName .. " 1\n/click " .. btnName .. " LeftButton 1"
 	end
 end
 
@@ -1128,22 +2367,34 @@ end
 -- Set random toy for a category without repeating from a diminishing pool
 --------------------------------------------------------------------
 function SelectRandomCosplayToy(cat)
-	if #rcCatList[cat] == 0 then
+	if not rcCatList[cat] or #rcCatList[cat] == 0 then
 		RefreshCategoryPool(cat)
 	end
 
-	if #rcCatList[cat] == 0 then
+	-- Usability can change between pool refreshes (zoning, a holiday
+	-- ending), so re-check each draw and discard dead picks instead of
+	-- putting one in the macro --
+	local rnd, toyID
+	while #rcCatList[cat] > 0 and not toyID do
+		rnd = GetRandomIndexForCategory(cat, #rcCatList[cat])
+		local candidate = rcCatList[cat][rnd]
+		if C_ToyBox.IsToyUsable(candidate) == false then
+			table.remove(rcCatList[cat], rnd)
+		else
+			toyID = candidate
+		end
+	end
+
+	if not toyID then
 		rcCatCurrentToy[cat] = nil
 		UpdateCategoryMacro(cat, "Hearthstone", 134414)
 		return
 	end
 
-	local rnd = GetRandomIndexForCategory(cat, #rcCatList[cat])
-	local toyID = rcCatList[cat][rnd]
 	local data = rcToysByID[toyID]
 
 	rcCatCurrentToy[cat] = data
-	rcCatButtons[cat]:SetAttribute("toy", toyID)
+	EnsureCatButton(cat):SetAttribute("toy", toyID)
 	UpdateCategoryMacro(cat, data.name, data.icon)
 
 	table.remove(rcCatList[cat], rnd)
@@ -1159,11 +2410,12 @@ end
 function UpdateCategoryMacro(cat, name, icon)
 	if InCombatLockdown() then return end
 	local body = "#showtooltip " .. name .. rcCatSrc[cat]
-	local macroIndex = GetMacroIndexByName(cat)
+	local macroName = MacroNameForSet(cat)
+	local macroIndex = GetMacroIndexByName(macroName)
 	if macroIndex > 0 then
-		EditMacro(macroIndex, cat, icon, body)
+		EditMacro(macroIndex, macroName, icon, body)
 	else
-		CreateMacro(cat, icon, body, nil)
+		CreateMacro(macroName, icon, body, nil)
 	end
 end
 
@@ -1187,29 +2439,57 @@ local rcActionListener = CreateFrame("Frame")
 rcActionListener:RegisterEvent("PLAYER_ENTERING_WORLD")
 rcActionListener:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
 rcActionListener:RegisterEvent("UNIT_SPELLCAST_FAILED")
+rcActionListener:RegisterEvent("UNIT_SPELLCAST_START")
+rcActionListener:RegisterEvent("UNIT_SPELLCAST_CHANNEL_START")
+rcActionListener:RegisterEvent("ZONE_CHANGED_NEW_AREA")
 rcActionListener:SetScript("OnEvent", function(self, event, arg1, arg2, arg3)
 	if InCombatLockdown() then return end
 
 	if event == "PLAYER_ENTERING_WORLD" then
-		for _, cat in ipairs(CATEGORIES) do
-			if rcSettings.categoryEnabled[cat] then
+		for cat, enabled in pairs(rcSettings.categoryEnabled) do
+			if enabled then
 				RefreshCategoryPool(cat)
 				SelectRandomCosplayToy(cat)
 			end
 		end
 		self:UnregisterEvent("PLAYER_ENTERING_WORLD")
 	elseif event == "UNIT_SPELLCAST_SUCCEEDED" and arg1 == "player" then
-		for _, cat in ipairs(CATEGORIES) do
-			local cur = rcCatCurrentToy[cat]
-			if cur and cur.spellId == arg3 then
+		for cat, cur in pairs(rcCatCurrentToy) do
+			if cur.spellId == arg3 then
+				rcCatPendingUse[cat] = nil
 				SelectRandomCosplayToy(cat)
 			end
 		end
 	elseif event == "UNIT_SPELLCAST_FAILED" and arg1 == "player" then
-		for _, cat in ipairs(CATEGORIES) do
-			local cur = rcCatCurrentToy[cat]
-			if cur and cur.spellId == arg3 then
+		for cat, cur in pairs(rcCatCurrentToy) do
+			if cur.spellId == arg3 then
+				rcCatPendingUse[cat] = nil
 				WaitThenSetRandomCosplay(cat)
+			end
+		end
+	elseif (event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_CHANNEL_START") and arg1 == "player" then
+		-- A cast beginning means the client accepted the use -- the press
+		-- wasn't silently blocked, so the PostClick watchdog stands down;
+		-- SUCCEEDED/FAILED above handles the outcome as always. Without
+		-- this, a toy with a cast time longer than the watchdog window
+		-- would get re-rolled mid-cast.
+		for cat, cur in pairs(rcCatCurrentToy) do
+			if cur.spellId == arg3 then
+				rcCatPendingUse[cat] = nil
+			end
+		end
+	elseif event == "ZONE_CHANGED_NEW_AREA" and rcSettings then
+		-- Usability is zone-dependent: after a zone change, re-roll any
+		-- enabled set whose current pick the client now reports
+		-- unusable -- or that had gone empty and fell back to the
+		-- Hearthstone placeholder macro --
+		for cat, enabled in pairs(rcSettings.categoryEnabled) do
+			if enabled then
+				local cur = rcCatCurrentToy[cat]
+				if not cur or C_ToyBox.IsToyUsable(cur.id) == false then
+					RefreshCategoryPool(cat)
+					SelectRandomCosplayToy(cat)
+				end
 			end
 		end
 	end
@@ -1224,7 +2504,6 @@ function SlashCmdList.RandomCosplay(msg, editbox)
 	if rcFloatingWindow:IsShown() then
 		rcFloatingWindow:Hide()
 	else
-		SetActiveTab(rcLastTab)
 		rcFloatingWindow:Show()
 	end
 end
