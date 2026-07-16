@@ -1,15 +1,33 @@
 --------------------------------------------------------------------
--- Shipped defaults for which categories a toy starts pre-added to.
+-- Shipped defaults: which tags exist, and which a toy starts with.
 --
 -- Generated with the "Export Defaults" button (Toys tab, config mode):
--- it dumps your current picks in this exact format -- copy/paste the
--- output over the table below, then /reload to pick it up.
+-- it dumps both tables in this exact format -- copy/paste the output
+-- over the two tables below, then /reload to pick it up.
 --
--- Format: [toyID] = { CategoryName = true, ... }
--- Only list membership is captured here -- pool (active-in-rotation)
--- always starts false regardless, so nothing auto-activates just from
--- being in a shipped default list.
+-- RC_DEFAULT_TAGS is the shipped tag list, in rail display order. The
+-- export appends any custom tags on the exporting (dev) account, which
+-- is how a tag gets promoted to shipped: curate it as a custom tag in
+-- config mode, export, paste. Tags beyond the original six categories
+-- are tag-only for now -- no macro or Cosplays row until the Sets
+-- phase decouples those.
+--
+-- RC_DEFAULT_TOY_LISTS format: [toyID] = { TagName = true, ... }
+-- Only list membership is captured here. On a fresh install (or when a
+-- listed toy is first acquired) a shipped entry seeds BOTH list and pool,
+-- so the toy is active in rotation out of the box -- see the seeding branch
+-- in SyncNewToysIntoOptions. Toys the player later curates keep whatever
+-- pool state they set; this default only affects the first-seen seed.
 --------------------------------------------------------------------
+
+RC_DEFAULT_TAGS = {
+	"Full",
+	"Fight",
+	"Fragile",
+	"Flair",
+	"Props",
+	"Incap",
+}
 
 RC_DEFAULT_TOY_LISTS = {
 	[1973] = { Full = true }, -- Orb of Deception
