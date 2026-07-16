@@ -164,6 +164,26 @@ local function BuildToyList()
 		savedExpansions[i] = tx.IsExpansionTypeFilterChecked(i)
 	end
 
+	-- A snapshot in which nothing could ever display isn't a player
+	-- choice -- it's the unseeded/reset state (see rcFiltersBaselined)
+	-- showing up again. Loading screens can hand us exactly that even
+	-- after we've baselined once: a TOYS_UPDATED mid-port schedules a
+	-- rescan while the toy box's session filter state still reads
+	-- all-false, and restoring that writes the zeroed state back for
+	-- real (the "every Toy Box filter unchecked after teleporting" bug).
+	-- So a degenerate snapshot is never restored -- it falls through to
+	-- the sane-defaults branch below. Costs one edge case: a player who
+	-- deliberately unchecks EVERY source (or expansion) box will find
+	-- them reset to all-on, which beats silently zeroing filters.
+	local anySource, anyExpansion = false, false
+	for i = 1, #savedSources do
+		if savedSources[i] then anySource = true break end
+	end
+	for i = 1, #savedExpansions do
+		if savedExpansions[i] then anyExpansion = true break end
+	end
+	local snapshotSane = (savedCollected or savedUncollected) and anySource and anyExpansion
+
 	tx.SetFilterString("")
 	tx.SetCollectedShown(true)
 	tx.SetUncollectedShown(rcSettings.showAllToys == true)
@@ -188,9 +208,10 @@ local function BuildToyList()
 	end
 
 	tx.SetFilterString(savedFilterString)
-	if rcFiltersBaselined then
-		-- Already established a real baseline this session -- trust and
-		-- preserve exactly whatever we just captured, no matter what it is.
+	if rcFiltersBaselined and snapshotSane then
+		-- Already established a real baseline this session and the
+		-- snapshot is a state a player could actually be using --
+		-- preserve exactly what we captured.
 		tx.SetCollectedShown(savedCollected)
 		tx.SetUncollectedShown(savedUncollected)
 		for i = 1, C_PetJournal.GetNumPetSources() do
@@ -200,10 +221,11 @@ local function BuildToyList()
 			tx.SetExpansionTypeFilter(i, savedExpansions[i])
 		end
 	else
-		-- First scan this session -- Blizzard's own defaults may never
-		-- have been seeded (see comment above rcFiltersBaselined). Set
-		-- them ourselves, exactly once, instead of preserving a state
-		-- that was never actually initialized by anything.
+		-- Either the first scan this session (Blizzard's own defaults may
+		-- never have been seeded -- see rcFiltersBaselined) or we caught
+		-- the filters in a degenerate reset state mid-loading-screen. Set
+		-- sane defaults instead of preserving a state that was never
+		-- actually initialized by anything.
 		tx.SetCollectedShown(true)
 		tx.SetUncollectedShown(true)
 		tx.SetAllSourceTypeFilters(true)
@@ -1306,16 +1328,33 @@ local function SyncNewToysIntoOptions()
 			end
 		end
 
-		-- Shipped tags beyond the macro categories (names added to
-		-- RC_DEFAULT_TAGS after the original six) seed from shipped
-		-- defaults the same way, but stay sparse like custom tags do:
-		-- no entry at all until a shipped default or config-mode
-		-- curation creates one --
+		-- Shipped tag membership is curated via the defaults file and
+		-- locked in the UI, so it's authoritative on every load -- NOT
+		-- just seeded at first sight like it used to be. Without this, a
+		-- defaults update never reaches an existing save: entries seeded
+		-- under an older defaults file kept their stale list flags
+		-- forever (the "shipped six show nothing on machines with old
+		-- saved variables" bug). Pool stays the player's own: preserved
+		-- wherever the toy keeps its tag, seeded active when a defaults
+		-- update newly grants one. Config mode is exempt from the
+		-- reconcile -- that's where the defaults themselves get curated,
+		-- and forcing them back on every load would wipe un-exported
+		-- work between Export Defaults runs.
 		local shipped = RC_DEFAULT_TOY_LISTS[id]
-		if shipped then
-			for _, tag in ipairs(RC_DEFAULT_TAGS) do
-				if opt[tag] == nil and shipped[tag] then
+		for _, tag in ipairs(RC_DEFAULT_TAGS) do
+			local shouldHave = shipped and shipped[tag] and true or false
+			local entry = opt[tag]
+			if not entry then
+				-- First sight of this toy/tag pair (tags beyond the six
+				-- macro categories stay sparse -- no entry until one is
+				-- warranted) --
+				if shouldHave then
 					opt[tag] = {list = true, pool = true}
+				end
+			elseif not rcConfigMode and (entry.list and true or false) ~= shouldHave then
+				entry.list = shouldHave
+				if shouldHave then
+					entry.pool = true
 				end
 			end
 		end
@@ -1695,22 +1734,61 @@ for _, cat in ipairs(CATEGORIES) do
 end
 
 --------------------------------------------------------------------
+-- Some blocked uses (wrong faction, "You can't use that here", toy on
+-- cooldown) reject client-side without firing ANY spellcast event, so
+-- the rotation never learns the press happened and the macro stays
+-- stuck on a dead toy. PostClick on our own secure buttons fires
+-- either way: note the attempt, and if no cast activity for that
+-- category lands shortly after, assume it was silently blocked and
+-- roll past it. Any spellcast event for the current toy (start,
+-- channel, success, failure) clears the pending attempt below.
+--------------------------------------------------------------------
+local rcCatPendingUse = {}
+for _, cat in ipairs(CATEGORIES) do
+	rcCatButtons[cat]:HookScript("PostClick", function()
+		local token = GetTime()
+		rcCatPendingUse[cat] = token
+		C_Timer.After(0.6, function()
+			if rcCatPendingUse[cat] ~= token then return end
+			rcCatPendingUse[cat] = nil
+			-- Macros/attributes can't be rewritten in combat; an
+			-- in-combat press just stays on the same toy, matching the
+			-- existing no-rotation-in-combat behavior --
+			if InCombatLockdown() then return end
+			SelectRandomCosplayToy(cat)
+		end)
+	end)
+end
+
+--------------------------------------------------------------------
 -- Generate the list of valid, enabled toys for one category
 --------------------------------------------------------------------
 function RefreshCategoryPool(cat)
+	-- IsToyUsable(id) == false means the client already knows the toy
+	-- can't be used right now (wrong faction, holiday over, etc.) --
+	-- silence it from this rotation only. List/pool membership is
+	-- untouched, so it returns on its own once usable again. Compared
+	-- against false explicitly: anything non-committal from the API
+	-- (uncached item data) counts as usable rather than losing the toy.
+	local list = {}
 	if cat == "Any" then
-		rcCatList[cat] = GetAnyToyIds()
+		for _, id in ipairs(GetAnyToyIds()) do
+			if C_ToyBox.IsToyUsable(id) ~= false then
+				table.insert(list, id)
+			end
+		end
 	else
-		rcCatList[cat] = {}
 		for i = 1, #rcToys do
 			local data = rcToys[i]
 			local opt = rcOptions[data.id]
 			local entry = opt and opt[cat]
-			if entry and entry.list and entry.pool and PlayerHasToy(data.id) then
-				table.insert(rcCatList[cat], data.id)
+			if entry and entry.list and entry.pool and PlayerHasToy(data.id)
+					and C_ToyBox.IsToyUsable(data.id) ~= false then
+				table.insert(list, data.id)
 			end
 		end
 	end
+	rcCatList[cat] = list
 
 	if #rcCatList[cat] == 0 then
 		rcCatSrc[cat] = "\n/cry"
@@ -1749,14 +1827,26 @@ function SelectRandomCosplayToy(cat)
 		RefreshCategoryPool(cat)
 	end
 
-	if #rcCatList[cat] == 0 then
+	-- Usability can change between pool refreshes (zoning, a holiday
+	-- ending), so re-check each draw and discard dead picks instead of
+	-- putting one in the macro --
+	local rnd, toyID
+	while #rcCatList[cat] > 0 and not toyID do
+		rnd = GetRandomIndexForCategory(cat, #rcCatList[cat])
+		local candidate = rcCatList[cat][rnd]
+		if C_ToyBox.IsToyUsable(candidate) == false then
+			table.remove(rcCatList[cat], rnd)
+		else
+			toyID = candidate
+		end
+	end
+
+	if not toyID then
 		rcCatCurrentToy[cat] = nil
 		UpdateCategoryMacro(cat, "Hearthstone", 134414)
 		return
 	end
 
-	local rnd = GetRandomIndexForCategory(cat, #rcCatList[cat])
-	local toyID = rcCatList[cat][rnd]
 	local data = rcToysByID[toyID]
 
 	rcCatCurrentToy[cat] = data
@@ -1804,6 +1894,9 @@ local rcActionListener = CreateFrame("Frame")
 rcActionListener:RegisterEvent("PLAYER_ENTERING_WORLD")
 rcActionListener:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
 rcActionListener:RegisterEvent("UNIT_SPELLCAST_FAILED")
+rcActionListener:RegisterEvent("UNIT_SPELLCAST_START")
+rcActionListener:RegisterEvent("UNIT_SPELLCAST_CHANNEL_START")
+rcActionListener:RegisterEvent("ZONE_CHANGED_NEW_AREA")
 rcActionListener:SetScript("OnEvent", function(self, event, arg1, arg2, arg3)
 	if InCombatLockdown() then return end
 
@@ -1819,6 +1912,7 @@ rcActionListener:SetScript("OnEvent", function(self, event, arg1, arg2, arg3)
 		for _, cat in ipairs(CATEGORIES) do
 			local cur = rcCatCurrentToy[cat]
 			if cur and cur.spellId == arg3 then
+				rcCatPendingUse[cat] = nil
 				SelectRandomCosplayToy(cat)
 			end
 		end
@@ -1826,7 +1920,34 @@ rcActionListener:SetScript("OnEvent", function(self, event, arg1, arg2, arg3)
 		for _, cat in ipairs(CATEGORIES) do
 			local cur = rcCatCurrentToy[cat]
 			if cur and cur.spellId == arg3 then
+				rcCatPendingUse[cat] = nil
 				WaitThenSetRandomCosplay(cat)
+			end
+		end
+	elseif (event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_CHANNEL_START") and arg1 == "player" then
+		-- A cast beginning means the client accepted the use -- the press
+		-- wasn't silently blocked, so the PostClick watchdog stands down;
+		-- SUCCEEDED/FAILED above handles the outcome as always. Without
+		-- this, a toy with a cast time longer than the watchdog window
+		-- would get re-rolled mid-cast.
+		for _, cat in ipairs(CATEGORIES) do
+			local cur = rcCatCurrentToy[cat]
+			if cur and cur.spellId == arg3 then
+				rcCatPendingUse[cat] = nil
+			end
+		end
+	elseif event == "ZONE_CHANGED_NEW_AREA" and rcSettings then
+		-- Usability is zone-dependent: after a zone change, re-roll any
+		-- enabled category whose current pick the client now reports
+		-- unusable -- or that had gone empty and fell back to the
+		-- Hearthstone placeholder macro --
+		for _, cat in ipairs(CATEGORIES) do
+			if rcSettings.categoryEnabled[cat] then
+				local cur = rcCatCurrentToy[cat]
+				if not cur or C_ToyBox.IsToyUsable(cur.id) == false then
+					RefreshCategoryPool(cat)
+					SelectRandomCosplayToy(cat)
+				end
 			end
 		end
 	end

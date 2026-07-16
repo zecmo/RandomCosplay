@@ -2,7 +2,7 @@
 ## Title: Random Cosplay
 ## IconTexture: Interface/Addons/RandomCosplay/art/RandomCosplay_small_icon
 ## Author: zecmo
-## Version: 1.0.2
+## Version: 1.1.0
 ## Notes: Uses a random toy from your collection via several automatically created macros.
 ## Notes: |cff58C6FAUses a random toy from your collection via several automatically created macros.|r|n|cffbbbbbbBy zecmo|r|n|n|cffFFC700Slash command: /cos, /cosplay|r
 ## Category: Toys
