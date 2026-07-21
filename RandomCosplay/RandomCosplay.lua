@@ -473,6 +473,7 @@ local rcCurrentCategory = rcConfigMode and "Full" or "All"
 -- in this section (rail clicks, toy cell right-clicks) bind these locals
 -- instead of falling through to globals --
 local RebuildTagRail, OpenToyTagMenu, OpenRailTagMenu, ShowRailTagTooltip
+local OpenToyInToyBox
 
 local function GetCustomTags()
 	return (rcSettings and rcSettings.customTags) or {}
@@ -538,7 +539,7 @@ rcSetsButton:SetText("Sets")
 -- whatever set is selected]
 local rcSearchBox = CreateFrame("EditBox", nil, rcTabToys, "SearchBoxTemplate")
 rcSearchBox:SetPoint("TOPLEFT", RAIL_WIDTH + 33, -2)
-rcSearchBox:SetSize(200, 20)
+rcSearchBox:SetSize(175, 20)
 
 -- Thin divider between the set rail and the toy grid --
 local rcRailDivider = rcTabToys:CreateTexture(nil, "ARTWORK")
@@ -1329,26 +1330,60 @@ rcDesc:SetPoint("RIGHT", rcContent, "TOPRIGHT", -15, 0)
 rcDesc:SetJustifyH("LEFT")
 rcDesc:SetText(rcConfigMode
 	and "Toggle which toys are candidates for the selected set's list. Right-click a toy for its sets."
-	or "Choose a set, toggle with Left-click, config with Right-click.")
+	or "Choose/create a set: Left-click toggles, Right-click configs, Middle-click uses.")
 rcDesc:SetFont("Fonts\\FRIZQT__.TTF", 13)
 
 -- Show-all-toys setting [beside the search box, over the grid; wired up
 -- below, once BuildToyList/RebuildToyRows exist]
 local rcShowAllToysCheck = CreateFrame("CheckButton", nil, rcTabToys, "UICheckButtonTemplate")
-rcShowAllToysCheck:SetPoint("LEFT", rcSearchBox, "RIGHT", 14, 0)
+rcShowAllToysCheck:SetPoint("LEFT", rcSearchBox, "RIGHT", 8, 0)
 rcShowAllToysCheck:SetSize(25, 25)
-rcShowAllToysCheck.Text:SetText("  Uncollected")
+rcShowAllToysCheck.Text:SetText(" Uncollected")
 rcShowAllToysCheck.Text:SetTextColor(1, 1, 1, 1)
 rcShowAllToysCheck.Text:SetFont("Fonts\\FRIZQT__.TTF", 12)
 
 -- Sort the player's Toy Box favorites to the top of the grid [wired up
 -- below alongside the show-all toggle] --
 local rcFavoritesFirstCheck = CreateFrame("CheckButton", nil, rcTabToys, "UICheckButtonTemplate")
-rcFavoritesFirstCheck:SetPoint("LEFT", rcShowAllToysCheck.Text, "RIGHT", 12, 0)
+rcFavoritesFirstCheck:SetPoint("LEFT", rcShowAllToysCheck.Text, "RIGHT", 8, 0)
 rcFavoritesFirstCheck:SetSize(25, 25)
-rcFavoritesFirstCheck.Text:SetText("  Favorites first")
+rcFavoritesFirstCheck.Text:SetText(" Favorites")
 rcFavoritesFirstCheck.Text:SetTextColor(1, 1, 1, 1)
 rcFavoritesFirstCheck.Text:SetFont("Fonts\\FRIZQT__.TTF", 12)
+
+-- Narrows the grid to only toys currently on cooldown [wired up below;
+-- the filter itself lives in ReflowToyGrid] --
+local rcOnCooldownCheck = CreateFrame("CheckButton", nil, rcTabToys, "UICheckButtonTemplate")
+rcOnCooldownCheck:SetPoint("LEFT", rcFavoritesFirstCheck.Text, "RIGHT", 8, 0)
+rcOnCooldownCheck:SetSize(25, 25)
+rcOnCooldownCheck.Text:SetText(" On Cooldown")
+rcOnCooldownCheck.Text:SetTextColor(1, 1, 1, 1)
+rcOnCooldownCheck.Text:SetFont("Fonts\\FRIZQT__.TTF", 12)
+
+-- The 25px squares are small targets, so make each label a hotspot too: an
+-- invisible button sized to the label forwards the click to its checkbox and
+-- runs the very same OnClick the square would. That handler is assigned much
+-- further down, so it's looked up at click time rather than captured here.
+-- No sound, matching the squares -- their SetScript replaces the template's
+-- OnClick, so a direct square click is silent as well.
+local function MakeCheckLabelClickable(check)
+	local hit = CreateFrame("Button", nil, check:GetParent())
+	hit:SetAllPoints(check.Text)
+	hit:SetFrameLevel(check:GetFrameLevel() + 1)
+	hit:RegisterForClicks("LeftButtonUp")
+	hit:SetScript("OnClick", function()
+		check:SetChecked(not check:GetChecked())
+		local onClick = check:GetScript("OnClick")
+		if onClick then onClick(check) end
+	end)
+	-- Same highlight cue the squares give, so the label reads as clickable --
+	hit:SetScript("OnEnter", function() check.Text:SetTextColor(1, 0.82, 0) end)
+	hit:SetScript("OnLeave", function() check.Text:SetTextColor(1, 1, 1, 1) end)
+	return hit
+end
+MakeCheckLabelClickable(rcShowAllToysCheck)
+MakeCheckLabelClickable(rcFavoritesFirstCheck)
+MakeCheckLabelClickable(rcOnCooldownCheck)
 
 -- Scroll Frame [starts to the right of the set rail, with breathing
 -- room so the grid doesn't crowd the rail's edge]
@@ -1403,8 +1438,53 @@ local function UpdateToyCellSelection(f)
 	f.cellBg:SetColorTexture(1, 1, 1, selected and 0.14 or 0.06)
 end
 
+-- The item-cooldown global was folded into C_Item; keep a fallback --
+local GetToyCooldown = (C_Item and C_Item.GetItemCooldown) or GetItemCooldown
+
+-- Whether a toy is actively on cooldown, plus the raw start/duration for the
+-- swipe. Shared by the cell display and the "On cooldown" grid filter so the
+-- two never disagree about what counts as on cooldown --
+local function ToyCooldownInfo(id)
+	local start, duration, enable = GetToyCooldown(id)
+	if enable ~= 0 and start and start > 0 and duration and duration > 0 then
+		return true, start, duration
+	end
+	return false
+end
+
+-- Mirrors a toy's item cooldown onto its cell icon. Only owned toys have a
+-- real cooldown; everything else clears the swipe. Safe in combat (SetCooldown
+-- and Clear are display-only, not protected) so cooldowns keep updating even
+-- while the protected grid layout is frozen mid-combat --
+local function UpdateToyCellCooldown(f)
+	if not (f.toyID and f.owned) then
+		f.cooldown:Clear()
+		return
+	end
+	local onCD, start, duration = ToyCooldownInfo(f.toyID)
+	if onCD then
+		f.cooldown:SetCooldown(start, duration)
+	else
+		f.cooldown:Clear()
+	end
+end
+
+-- Cooldown countdown numbers default to a size tuned for action-bar buttons,
+-- which overruns a 28px toy icon -- give them a smaller font object of our
+-- own. Outlined so they stay legible against the dark cooldown swipe --
+local rcCooldownFont = CreateFont("RandomCosplayCooldownFont")
+rcCooldownFont:SetFont("Fonts\\FRIZQT__.TTF", 11, "OUTLINE")
+rcCooldownFont:SetTextColor(1, 0.82, 0)
+
 local function CreateToyButtonShell(parent)
-	local f = CreateFrame("CheckButton", nil, parent)
+	-- SecureActionButtonTemplate so a middle-click can fire the toy directly
+	-- (using a toy is a protected action). The "toy"/type3 attributes are set
+	-- per-cell in RebuildToyRows; our own curation clicks ride on a HookScript
+	-- below so the template's secure OnClick isn't clobbered. The cost of the
+	-- secure template: the cell is now a protected frame, so it can't be moved
+	-- or shown/hidden in combat -- RebuildToyRows and ReflowToyGrid both bail
+	-- out during combat and re-run once it ends (see PLAYER_REGEN_ENABLED) --
+	local f = CreateFrame("CheckButton", nil, parent, "SecureActionButtonTemplate")
 	f:SetSize(ROW_WIDTH, ROW_HEIGHT)
 
 	-- Subtle cell background so each toy reads as a contained card
@@ -1463,6 +1543,19 @@ local function CreateToyButtonShell(parent)
 	mask:SetAllPoints(f.icon)
 	f.icon:AddMaskTexture(mask)
 
+	-- Cooldown swipe mirroring the toy's item cooldown. The Cooldown frame
+	-- animates itself down once given a start/duration, so it only needs
+	-- (re)setting when a cooldown starts or the cell is rebound to another
+	-- toy -- see UpdateToyCellCooldown / RefreshToyCooldowns. Mouse stays
+	-- disabled so it never eats the cell's clicks or hover --
+	f.cooldown = CreateFrame("Cooldown", nil, f, "CooldownFrameTemplate")
+	f.cooldown:SetAllPoints(f.icon)
+	f.cooldown:SetDrawEdge(false)
+	f.cooldown:EnableMouse(false)
+	if f.cooldown.SetCountdownFont then
+		f.cooldown:SetCountdownFont("RandomCosplayCooldownFont")
+	end
+
 	-- Toy Box favorite star, riding the icon's top-left corner -- same
 	-- texture the Collections Journal stamps on favorites. Shown per-toy
 	-- in RebuildToyRows --
@@ -1514,8 +1607,25 @@ local function CreateToyButtonShell(parent)
 		GameTooltip:Show()
 	end)
 	f:SetScript("OnLeave", function() GameTooltip:Hide() end)
-	f:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-	f:SetScript("OnClick", function(self, mouseButton)
+	-- Left/right curate on the up phase (as before); middle fires the toy,
+	-- which -- like the set macros' secure buttons -- only triggers on the
+	-- DOWN phase, so it's registered separately for MiddleButtonDown --
+	f:RegisterForClicks("LeftButtonUp", "RightButtonUp", "MiddleButtonDown")
+	-- HookScript, not SetScript: the secure template installs its own OnClick
+	-- to fire the toy (middle-click, owned toys only -- see RebuildToyRows),
+	-- and this insecure hook runs after it for curation and the fallback --
+	f:HookScript("OnClick", function(self, mouseButton)
+		if mouseButton == "MiddleButton" then
+			-- Owned toys were just used by the secure OnClick above; nothing to
+			-- do but undo the CheckButton's automatic toggle (middle never
+			-- curates). Unowned toys have no secure action, so fall back to
+			-- opening the Toy Box searched to this toy instead --
+			self:SetChecked(not self:GetChecked())
+			if not self.owned then
+				OpenToyInToyBox(self.toyID)
+			end
+			return
+		end
 		if mouseButton == "RightButton" then
 			-- A CheckButton flips its checked state on ANY registered click
 			-- before OnClick runs -- undo that, right-click is menu-only --
@@ -1646,7 +1756,13 @@ local function ToyMatchesSetNameSearch(toyID, query)
 	return false
 end
 
+-- Set true when a grid refresh is requested during combat, since the toy
+-- cells are protected (secure template) and can't be moved/shown/hidden then.
+-- PLAYER_REGEN_ENABLED replays the refresh once combat ends --
+local rcRefreshDeferred = false
+
 function ReflowToyGrid()
+	if InCombatLockdown() then rcRefreshDeferred = true return end
 	local query = rcSearchBox:GetText():lower()
 	local shown = 0
 	for i = 1, #rcToys do
@@ -1673,7 +1789,13 @@ function ReflowToyGrid()
 			local entry = opt and opt[rcCurrentCategory]
 			inList = entry and entry.list and true or false
 		end
-		if matchesSearch and inList then
+		-- "On cooldown" filter: only owned toys that are actively ticking. An
+		-- unowned toy is never on cooldown, so it's always excluded here --
+		local passesCooldown = true
+		if rcSettings.onCooldownOnly then
+			passesCooldown = data.owned and ToyCooldownInfo(data.id) or false
+		end
+		if matchesSearch and inList and passesCooldown then
 			shown = shown + 1
 			local col = (shown - 1) % COLS
 			local r = math.floor((shown - 1) / COLS)
@@ -1688,7 +1810,9 @@ function ReflowToyGrid()
 
 	if shown == 0 then
 		local railBtn = rcRailButtonByTag[rcCurrentCategory]
-		if query ~= "" then
+		if rcSettings.onCooldownOnly and query == "" then
+			rcEmptyHint:SetText("No toys are on cooldown right now.")
+		elseif query ~= "" then
 			rcEmptyHint:SetText("No matching toys.")
 		elseif rcCurrentCategory == UNTAGGED then
 			rcEmptyHint:SetText("Every toy is in at least one set.")
@@ -1713,12 +1837,55 @@ end)
 -- Binds current rcToys/rcOptions data (for rcCurrentCategory) onto
 -- the (reused) row frames
 --------------------------------------------------------------------
+-- Re-syncs every cell's cooldown swipe. Cheap and non-protected, so unlike
+-- RebuildToyRows it's fine to run in combat; it bails immediately when the
+-- panel is hidden, which is the common case while these cooldown events (which
+-- fire constantly) are flying. All cells are updated -- not just visible ones --
+-- so that when the "On cooldown" filter later shows a cell it already carries
+-- the right swipe --
+local function RefreshToyCooldowns()
+	if not rcContent:IsVisible() then return end
+	for i = 1, #rcToyButtons do
+		UpdateToyCellCooldown(rcToyButtons[i])
+	end
+end
+
+-- SPELL_UPDATE_COOLDOWN can fire many times a second, so coalesce the bursts
+-- into at most one grid-wide refresh per 100ms. Skips scheduling entirely
+-- while the panel is hidden (the swipes animate themselves regardless). While
+-- the "On cooldown" filter is active, a cooldown starting or ending changes
+-- which toys qualify, so re-run the grid filter too --
+local rcCooldownRefreshScheduled = false
+local function RequestCooldownRefresh()
+	if rcCooldownRefreshScheduled or not rcContent:IsVisible() then return end
+	rcCooldownRefreshScheduled = true
+	C_Timer.After(0.1, function()
+		rcCooldownRefreshScheduled = false
+		RefreshToyCooldowns()
+		if rcSettings.onCooldownOnly then
+			ReflowToyGrid()
+		end
+	end)
+end
+
 local function RebuildToyRows()
+	if InCombatLockdown() then rcRefreshDeferred = true return end
 	for i = 1, #rcToys do
 		local data = rcToys[i]
 		local f = GetOrCreateToyButton(i)
 		f.toyID = data.id
 		f.owned = data.owned
+		-- Bind (or clear) the middle-click "use this toy" secure action. Only
+		-- owned toys get it -- you can't use one you don't have, so those fall
+		-- through to the Toy Box search in the click hook. Safe to SetAttribute
+		-- here because RebuildToyRows bails above while in combat --
+		if data.owned then
+			f:SetAttribute("type3", "toy")
+			f:SetAttribute("toy", data.id)
+		else
+			f:SetAttribute("type3", nil)
+			f:SetAttribute("toy", nil)
+		end
 		f.icon:SetTexture(data.icon)
 		f.icon:SetDesaturated(not data.owned)
 		f.favorite:SetShown(data.favorited and true or false)
@@ -1760,6 +1927,7 @@ local function RebuildToyRows()
 		rcToyButtons[i]:Hide()
 	end
 	ReflowToyGrid()
+	RefreshToyCooldowns()
 end
 
 -- Global so closures compiled earlier in the file can call it by name --
@@ -1913,6 +2081,14 @@ rcFavoritesFirstCheck:SetScript("OnClick", function(self)
 	-- Only the order changes -- re-sort what's already scanned --
 	SortToyList()
 	RebuildToyRows()
+end)
+
+rcOnCooldownCheck:SetScript("OnClick", function(self)
+	rcSettings.onCooldownOnly = self:GetChecked() and true or false
+	-- Pure visibility filter -- no rescan or re-sort, just re-run the grid.
+	-- Refresh swipes first so cells the filter is about to reveal are current --
+	RefreshToyCooldowns()
+	ReflowToyGrid()
 end)
 
 -- Select All button --
@@ -2123,6 +2299,43 @@ local function EnsureCollectionsLoaded()
 end
 
 --------------------------------------------------------------------
+-- Opens the Collections Journal on the Toy tab and searches it down to
+-- a single toy, so middle-clicking a cell lands you right on that toy
+-- ready to use. The filter is applied a frame later (C_Timer.After(0)):
+-- opening the Toy Box runs its own OnShow, which seeds default filters --
+-- deferring lets ours win instead of being overwritten. Assigns the
+-- local forward-declared up top so the toy cells' OnClick binds it.
+--------------------------------------------------------------------
+function OpenToyInToyBox(toyID)
+	EnsureCollectionsLoaded()
+	local info = rcToysByID[toyID]
+	local toyName = info and info.name
+	if not toyName then
+		local _, name = C_ToyBox.GetToyInfo(toyID)
+		toyName = name
+	end
+	if not (CollectionsJournal and CollectionsJournal:IsShown()) then
+		ToggleCollectionsJournal(3) -- tab order: Mounts, Pets, Toys, Heirlooms
+	else
+		CollectionsJournal_SetTab(CollectionsJournal, 3)
+	end
+	if toyName and toyName ~= "" then
+		C_Timer.After(0, function()
+			-- Drive the Toy Box's own search box so the text is visible and
+			-- its clear "X" button appears (SetText fires OnTextChanged, which
+			-- applies the filter). Also hit the filter API directly as a
+			-- belt-and-suspenders in case the search box moves/renames --
+			local searchBox = ToyBox and ToyBox.searchBox
+			if searchBox then
+				searchBox:SetText(toyName)
+			end
+			C_ToyBox.SetFilterString(toyName)
+			C_ToyBox.ForceToyRefilter()
+		end)
+	end
+end
+
+--------------------------------------------------------------------
 -- Coalesces a burst of collection-change events into a single rescan a
 -- short debounce later, instead of rescanning once per event. BuildToyList
 -- arms rcSuppressRescanUntil, so the TOYS_UPDATED echoes its own refiltering
@@ -2148,7 +2361,23 @@ local rcListener = CreateFrame("Frame")
 rcListener:RegisterEvent("ADDON_LOADED")
 rcListener:RegisterEvent("NEW_TOY_ADDED")
 rcListener:RegisterEvent("TOYS_UPDATED")
+rcListener:RegisterEvent("PLAYER_REGEN_ENABLED")
+rcListener:RegisterEvent("SPELL_UPDATE_COOLDOWN")
+rcListener:RegisterEvent("BAG_UPDATE_COOLDOWN")
 rcListener:SetScript("OnEvent", function(self, event, arg1)
+	if event == "SPELL_UPDATE_COOLDOWN" or event == "BAG_UPDATE_COOLDOWN" then
+		RequestCooldownRefresh()
+		return
+	end
+	if event == "PLAYER_REGEN_ENABLED" then
+		-- Leaving combat: replay any grid refresh that was skipped because the
+		-- protected toy cells couldn't be moved/shown/hidden while locked down --
+		if rcRefreshDeferred and rcOptions then
+			rcRefreshDeferred = false
+			RebuildToyRows()
+		end
+		return
+	end
 	if event == "ADDON_LOADED" and arg1 == addon then
 		EnsureCollectionsLoaded()
 		rcOptions = rcOptions or {}
@@ -2216,6 +2445,7 @@ rcListener:SetScript("OnEvent", function(self, event, arg1)
 		end
 		rcShowAllToysCheck:SetChecked(rcSettings.showAllToys == true)
 		rcFavoritesFirstCheck:SetChecked(rcSettings.favoritesFirst == true)
+		rcOnCooldownCheck:SetChecked(rcSettings.onCooldownOnly == true)
 		RebuildTagRail() -- custom tags are only known once saved variables load
 		BuildToyList()
 		SyncNewToysIntoOptions()
