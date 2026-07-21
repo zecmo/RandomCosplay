@@ -1607,19 +1607,25 @@ local function CreateToyButtonShell(parent)
 		GameTooltip:Show()
 	end)
 	f:SetScript("OnLeave", function() GameTooltip:Hide() end)
-	-- Left/right curate on the up phase (as before); middle fires the toy,
-	-- which -- like the set macros' secure buttons -- only triggers on the
-	-- DOWN phase, so it's registered separately for MiddleButtonDown --
-	f:RegisterForClicks("LeftButtonUp", "RightButtonUp", "MiddleButtonDown")
+	-- Right-clicks (menu) fire on the up phase. Everything that can fire a toy
+	-- goes on the DOWN phase -- like the set macros' secure buttons, toys only
+	-- trigger on down -- so both the plain left-click (curation, no secure
+	-- action) and the toy-firing clicks (middle, and Shift+Left via the
+	-- shift-type1 attribute set in RebuildToyRows) live on LeftButtonDown /
+	-- MiddleButtonDown. Single-phase per button keeps the CheckButton's auto
+	-- toggle firing exactly once --
+	f:RegisterForClicks("LeftButtonDown", "RightButtonUp", "MiddleButtonDown")
 	-- HookScript, not SetScript: the secure template installs its own OnClick
-	-- to fire the toy (middle-click, owned toys only -- see RebuildToyRows),
-	-- and this insecure hook runs after it for curation and the fallback --
+	-- to fire the toy (middle-click and Shift+Left, owned toys only -- see
+	-- RebuildToyRows), and this insecure hook runs after it for curation and
+	-- the uncollected fallback --
 	f:HookScript("OnClick", function(self, mouseButton)
-		if mouseButton == "MiddleButton" then
-			-- Owned toys were just used by the secure OnClick above; nothing to
-			-- do but undo the CheckButton's automatic toggle (middle never
-			-- curates). Unowned toys have no secure action, so fall back to
-			-- opening the Toy Box searched to this toy instead --
+		if mouseButton == "MiddleButton" or (mouseButton == "LeftButton" and IsShiftKeyDown()) then
+			-- Middle-click and Shift+Left both mean "use this toy". Owned toys
+			-- were just fired by the secure OnClick above; nothing to do but
+			-- undo the CheckButton's automatic toggle (neither curates). Unowned
+			-- toys have no secure action, so fall back to opening the Toy Box
+			-- searched to this toy instead --
 			self:SetChecked(not self:GetChecked())
 			if not self.owned then
 				OpenToyInToyBox(self.toyID)
@@ -1875,15 +1881,18 @@ local function RebuildToyRows()
 		local f = GetOrCreateToyButton(i)
 		f.toyID = data.id
 		f.owned = data.owned
-		-- Bind (or clear) the middle-click "use this toy" secure action. Only
-		-- owned toys get it -- you can't use one you don't have, so those fall
-		-- through to the Toy Box search in the click hook. Safe to SetAttribute
-		-- here because RebuildToyRows bails above while in combat --
+		-- Bind (or clear) the "use this toy" secure action for both triggers:
+		-- middle-click (type3) and Shift+Left (shift-type1), sharing the one
+		-- "toy" value. Only owned toys get it -- you can't use one you don't
+		-- have, so those fall through to the Toy Box search in the click hook.
+		-- Safe to SetAttribute here because RebuildToyRows bails while in combat --
 		if data.owned then
 			f:SetAttribute("type3", "toy")
+			f:SetAttribute("shift-type1", "toy")
 			f:SetAttribute("toy", data.id)
 		else
 			f:SetAttribute("type3", nil)
+			f:SetAttribute("shift-type1", nil)
 			f:SetAttribute("toy", nil)
 		end
 		f.icon:SetTexture(data.icon)
