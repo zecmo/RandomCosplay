@@ -168,9 +168,9 @@ RC_DEFAULT_TAGS = {
 -- one's missing, duplicated, or misspelled --
 local DEFAULT_SET_GROUPS = {
 	{header = "Cosplay", tags = {"Full", "Fight", "Flair", "Fragile", "Hats", "Rings"}},
-	{header = "Cheers", tags = {"Firework", "Noisy", "Summon","Clone", "React"}},
 	{header = "Stuff", tags = {"Props", "Placed", "Brew", "Snacks", "Seat", "Remote"}},
 	{header = "Needs Target", tags = {"Friends", "Pets", "Critter", "Mount", "Dummy","Corpse"}},
+	{header = "Cheers", tags = {"Firework", "Noisy", "Summon","Clone", "React"}},
 	{header = "Travel", tags = {"Hearth", "Ports", "Rafts", "Fall"}},
 	{header = "Professions", tags = {"Lures", "Eng", "Fires"}},
 	{header = "Special", tags = {"Mail", "Incap", "Zone", "Maps", "Banner"}},	
@@ -527,7 +527,7 @@ local rcCurrentCategory = rcConfigMode and "Full" or "All"
 -- Assigned further down; forward-declared so closures compiled earlier
 -- in this section (rail clicks, toy cell right-clicks) bind these locals
 -- instead of falling through to globals --
-local RebuildTagRail, OpenToyTagMenu, OpenRailTagMenu, ShowRailTagTooltip
+local RebuildTagRail, OpenToyTagMenu, OpenRailTagMenu, OpenDefaultSetRailMenu, ShowRailTagTooltip
 local OpenToyInToyBox
 
 local function GetCustomTags()
@@ -624,6 +624,14 @@ end)
 local rcRailButtons = {}
 local rcRailButtonByTag = {}
 
+-- Per-set rotation state [keyed by set name, populated lazily -- any
+-- set, shipped tag or custom, can drive a macro]. Declared up here
+-- (rather than beside the rest of the rotation machinery further down,
+-- where this data is actually populated) so the rail buttons -- built
+-- above, secure so a middle-click can fire a toy directly -- and
+-- RebuildTagRail below can read/sync it too. See SyncRailMacroButton --
+local rcCatList, rcCatSrc, rcCatPrevToy, rcCatCurrentToy = {}, {}, {}, {}
+
 -- Every rail entry gets a macro-enable toggle on its row. Any set,
 -- shipped or custom, can maintain a macro; only the No Set filter view
 -- is excluded, having no pool behind it --
@@ -631,7 +639,17 @@ local rcRailButtonByTag = {}
 local function GetOrCreateRailButton(i)
 	local b = rcRailButtons[i]
 	if not b then
-		b = CreateFrame("Button", nil, rcRailChild)
+		-- SecureActionButtonTemplate so a middle-click can fire the selected
+		-- set's macro toy directly (using a toy is a protected action, same
+		-- reason the toy grid cells use it -- see CreateToyButtonShell). The
+		-- type3/toy attributes are kept in sync with whichever set currently
+		-- occupies this row by SyncRailMacroButton, called from
+		-- RebuildTagRail (row reassigned) and SelectRandomCosplayToy (new
+		-- toy drawn) -- our own clicks ride a HookScript below so the
+		-- template's secure OnClick isn't clobbered. Same combat cost as the
+		-- toy cells: this row can't be moved/shown/hidden in combat, so
+		-- RebuildTagRail bails out and replays once combat ends --
+		b = CreateFrame("Button", nil, rcRailChild, "SecureActionButtonTemplate")
 		b:SetSize(RAIL_WIDTH, RAIL_BUTTON_HEIGHT)
 		b:SetPoint("TOPLEFT", 0, -(i-1) * RAIL_BUTTON_HEIGHT)
 		b:SetNormalTexture("Interface/AchievementFrame/UI-Achievement-Category-Background")
@@ -648,11 +666,29 @@ local function GetOrCreateRailButton(i)
 		fs:SetPoint("RIGHT", -6, 0)
 		fs:SetJustifyH("CENTER")
 		fs:SetMaxLines(1)
-		b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-		b:SetScript("OnClick", function(self, mouseButton)
+		-- Middle goes on the DOWN phase, like the toy cells -- protected
+		-- toy-firing attribute clicks only fire on down. Left/Right stay on
+		-- Up, unchanged --
+		b:RegisterForClicks("LeftButtonUp", "RightButtonUp", "MiddleButtonDown")
+		-- HookScript, not SetScript: the secure template installs its own
+		-- OnClick to fire the row's set macro toy on MiddleButton (via the
+		-- type3/toy attributes -- see SyncRailMacroButton), and this
+		-- insecure hook runs after it for select/menu --
+		b:HookScript("OnClick", function(self, mouseButton)
 			if mouseButton == "RightButton" then
-				-- Rename/Delete only exist for user-created tags --
-				if self.isCustom then OpenRailTagMenu(self) end
+				-- Rename/Delete only exist for user-created tags; shipped
+				-- sets get a trimmed-down menu with just Hide (see
+				-- OpenDefaultSetRailMenu) -- All/Any/No Set get neither --
+				if self.isCustom then
+					OpenRailTagMenu(self)
+				elseif not rcConfigMode and IsShippedTag(self.tagName) then
+					OpenDefaultSetRailMenu(self)
+				end
+				return
+			end
+			if mouseButton == "MiddleButton" then
+				-- Already fired above (if this row has a toy loaded) --
+				-- nothing left to do --
 				return
 			end
 			PlaySound(SOUNDKIT.U_CHAT_SCROLL_BUTTON)
@@ -679,6 +715,10 @@ local function GetOrCreateRailButton(i)
 				SelectRandomCosplayToy(cat)
 			else
 				DeleteCategoryMacro(cat)
+				-- SelectRandomCosplayToy syncs the row's middle-click
+				-- attributes itself when enabling; disabling skips that
+				-- call, so clear them here instead --
+				SyncRailMacroButton(cat)
 			end
 			-- The tooltip is still up (the cursor's on this button), so
 			-- re-fire it to flip its Create/Remove title to the new state --
@@ -721,7 +761,14 @@ local function IsSetHidden(tag)
 		and rcSettings.hiddenSets[tag] or false
 end
 
+-- Set true when a rail refresh is requested during combat, since the rail
+-- buttons are protected (secure template, for middle-click use) and can't
+-- be moved/shown/hidden then. PLAYER_REGEN_ENABLED replays it once combat
+-- ends -- same pattern as rcRefreshDeferred for the toy grid --
+local rcRailRefreshDeferred = false
+
 function RebuildTagRail()
+	if InCombatLockdown() then rcRailRefreshDeferred = true return end
 	wipe(rcRailButtonByTag)
 	local shown = 0
 	local function AddEntry(tag, isCustom)
@@ -738,6 +785,10 @@ function RebuildTagRail()
 		ConfigureRailMacroCheck(b)
 		b:Show()
 		rcRailButtonByTag[tag] = b
+		-- This row's frame object may have belonged to a different set
+		-- before this rebuild (rail buttons are reused by position) --
+		-- resync its middle-click attributes to whichever set it holds now --
+		SyncRailMacroButton(tag)
 	end
 	-- Display order: All and Any lead, pinned. All stays available in
 	-- config mode too -- its list is forced true by SyncNewToysIntoOptions,
@@ -789,6 +840,29 @@ function RebuildTagRail()
 	rcRailChild:SetHeight(math.max(1, shown * RAIL_BUTTON_HEIGHT))
 	for tag, b in pairs(rcRailButtonByTag) do
 		if tag == rcCurrentCategory then b:LockHighlight() else b:UnlockHighlight() end
+	end
+end
+
+-- Keeps a rail row's middle-click attributes lined up with its set's
+-- current macro toy -- called whenever that could have changed: the row
+-- was just (re)assigned to this set (RebuildTagRail), a new toy was just
+-- drawn for it (SelectRandomCosplayToy), or its macro was just switched
+-- off (the macroCheck handler above). No-ops quietly if the set has no
+-- rail row right now (hidden, or config mode hiding custom sets) --
+-- global, not local, so it's callable from all three regardless of
+-- definition order in this file (see the comment where rcCatCurrentToy is
+-- declared, up by the rail buttons) --
+function SyncRailMacroButton(cat)
+	local railBtn = rcRailButtonByTag[cat]
+	if not railBtn then return end
+	local enabled = rcSettings and rcSettings.categoryEnabled and rcSettings.categoryEnabled[cat]
+	local cur = enabled and rcCatCurrentToy[cat]
+	if cur then
+		railBtn:SetAttribute("type3", "toy")
+		railBtn:SetAttribute("toy", cur.id)
+	else
+		railBtn:SetAttribute("type3", nil)
+		railBtn:SetAttribute("toy", nil)
 	end
 end
 
@@ -1436,6 +1510,17 @@ function OpenRailTagMenu(railButton)
 	end)
 end
 
+-- Right-click menu on a shipped tag's rail entry -- trimmed down to just
+-- Hide, since Rename/Delete/Inherit don't apply to shipped sets. Behaves
+-- exactly like unchecking the set in the Sets menu (see ToggleSetVisibility) --
+function OpenDefaultSetRailMenu(railButton)
+	local tag = railButton.tagName
+	MenuUtil.CreateContextMenu(railButton, function(owner, rootDescription)
+		rootDescription:CreateTitle(tag)
+		rootDescription:CreateButton("Hide", function() ToggleSetVisibility(tag) end)
+	end)
+end
+
 -- Description [its own line in the header band, above the Sets button
 -- and the search box]
 local rcDesc = rcTabToys:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -1590,6 +1675,17 @@ local rcCooldownFont = CreateFont("RandomCosplayCooldownFont")
 rcCooldownFont:SetFont("Fonts\\FRIZQT__.TTF", 11, "OUTLINE")
 rcCooldownFont:SetTextColor(1, 0.82, 0)
 
+-- Darker background for the toy hover tooltip -- the default is fairly
+-- see-through against the grid, which hurts readability. A plain texture
+-- drawn over GameTooltip's own background, rather than recoloring its
+-- backdrop directly -- this client's tooltip doesn't consistently expose
+-- SetBackdropColor/GetBackdropColor, and this way there's no shared state
+-- to restore on other tooltips either: just Show/Hide alongside ours --
+local rcTooltipDarken = GameTooltip:CreateTexture(nil, "BACKGROUND", nil, 1)
+rcTooltipDarken:SetAllPoints(GameTooltip)
+rcTooltipDarken:SetColorTexture(0, 0, 0, 0.6)
+rcTooltipDarken:Hide()
+
 local function CreateToyButtonShell(parent)
 	-- SecureActionButtonTemplate so a middle-click can fire the toy directly
 	-- (using a toy is a protected action). The "toy"/type3 attributes are set
@@ -1718,9 +1814,13 @@ local function CreateToyButtonShell(parent)
 		GameTooltip:SetOwner(self, "ANCHOR_NONE")
 		GameTooltip:SetPoint("TOPLEFT", self, "TOPRIGHT")
 		GameTooltip:SetToyByItemID(self.toyID)
+		rcTooltipDarken:Show()
 		GameTooltip:Show()
 	end)
-	f:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	f:SetScript("OnLeave", function()
+		GameTooltip:Hide()
+		rcTooltipDarken:Hide()
+	end)
 	-- Right-clicks (menu) fire on the up phase. Everything that can fire a toy
 	-- goes on the DOWN phase -- like the set macros' secure buttons, toys only
 	-- trigger on down -- so both the plain left-click (curation, no secure
@@ -2499,6 +2599,12 @@ rcListener:SetScript("OnEvent", function(self, event, arg1)
 			rcRefreshDeferred = false
 			RebuildToyRows()
 		end
+		-- Same, for a rail refresh skipped because the protected rail
+		-- buttons couldn't be moved/shown/hidden while locked down --
+		if rcRailRefreshDeferred then
+			rcRailRefreshDeferred = false
+			RebuildTagRail()
+		end
 		return
 	end
 	if event == "ADDON_LOADED" and arg1 == addon then
@@ -2632,11 +2738,9 @@ function RCOptionsOkay()
 	end
 end
 
---------------------------------------------------------------------
--- Per-set rotation state [keyed by set name, populated lazily -- any
--- set, shipped tag or custom, can drive a macro]
---------------------------------------------------------------------
-local rcCatList, rcCatSrc, rcCatPrevToy, rcCatCurrentToy = {}, {}, {}, {}
+-- rcCatList/rcCatSrc/rcCatPrevToy/rcCatCurrentToy (this module's rotation
+-- state) are declared up near the rail buttons now -- see the comment
+-- there -- since a rail row's own secure click needs them too.
 
 -- Wipes everything a set's macro left behind at runtime -- called (by
 -- global name) when a custom tag is renamed or deleted, so a stale
@@ -2782,6 +2886,7 @@ function SelectRandomCosplayToy(cat)
 	if not toyID then
 		rcCatCurrentToy[cat] = nil
 		UpdateCategoryMacro(cat, "Hearthstone", 134414)
+		SyncRailMacroButton(cat)
 		return
 	end
 
@@ -2790,6 +2895,7 @@ function SelectRandomCosplayToy(cat)
 	rcCatCurrentToy[cat] = data
 	EnsureCatButton(cat):SetAttribute("toy", toyID)
 	UpdateCategoryMacro(cat, data.name, data.icon)
+	SyncRailMacroButton(cat)
 
 	table.remove(rcCatList[cat], rnd)
 
