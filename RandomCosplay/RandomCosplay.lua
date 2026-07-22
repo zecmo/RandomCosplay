@@ -636,6 +636,18 @@ local rcCatList, rcCatSrc, rcCatPrevToy, rcCatCurrentToy = {}, {}, {}, {}
 -- shipped or custom, can maintain a macro; only the No Set filter view
 -- is excluded, having no pool behind it --
 
+-- Turns a rail row's macro on, exactly like checking its macroCheck box --
+-- shared by the checkbox's own OnClick and by middle-clicking an inactive
+-- row (see the MiddleButton branch in GetOrCreateRailButton's OnClick
+-- below), so both paths land on the same enabled state --
+local function EnableRailMacro(b)
+	local cat = b.tagName
+	rcSettings.categoryEnabled[cat] = true
+	b.macroCheck:SetChecked(true)
+	RefreshCategoryPool(cat)
+	SelectRandomCosplayToy(cat)
+end
+
 local function GetOrCreateRailButton(i)
 	local b = rcRailButtons[i]
 	if not b then
@@ -666,14 +678,16 @@ local function GetOrCreateRailButton(i)
 		fs:SetPoint("RIGHT", -6, 0)
 		fs:SetJustifyH("CENTER")
 		fs:SetMaxLines(1)
-		-- Middle goes on the DOWN phase, like the toy cells -- protected
-		-- toy-firing attribute clicks only fire on down. Left/Right stay on
-		-- Up, unchanged --
-		b:RegisterForClicks("LeftButtonUp", "RightButtonUp", "MiddleButtonDown")
+		-- Middle and (Shift+)Left both go on the DOWN phase, like the toy
+		-- cells -- protected toy-firing attribute clicks only fire on down,
+		-- and single-phase per button avoids double-firing plain left-click
+		-- too. Right stays on Up, unchanged --
+		b:RegisterForClicks("LeftButtonDown", "RightButtonUp", "MiddleButtonDown")
 		-- HookScript, not SetScript: the secure template installs its own
-		-- OnClick to fire the row's set macro toy on MiddleButton (via the
-		-- type3/toy attributes -- see SyncRailMacroButton), and this
-		-- insecure hook runs after it for select/menu --
+		-- OnClick to fire the row's set macro toy on MiddleButton and
+		-- Shift+Left (via the type3/shift-type1/toy attributes -- see
+		-- SyncRailMacroButton), and this insecure hook runs after it for
+		-- select/menu --
 		b:HookScript("OnClick", function(self, mouseButton)
 			if mouseButton == "RightButton" then
 				-- Rename/Delete only exist for user-created tags; shipped
@@ -686,9 +700,18 @@ local function GetOrCreateRailButton(i)
 				end
 				return
 			end
-			if mouseButton == "MiddleButton" then
-				-- Already fired above (if this row has a toy loaded) --
-				-- nothing left to do --
+			if mouseButton == "MiddleButton" or (mouseButton == "LeftButton" and IsShiftKeyDown()) then
+				-- If this row already had a macro toy, the secure OnClick
+				-- fired it above and there's nothing left to do. If it
+				-- didn't (no macro enabled yet), that click was silent --
+				-- turn the macro on now so this row starts working, same
+				-- as checking its macroCheck box. It stays on afterward;
+				-- the next middle-click/Shift+Left (and every one after)
+				-- fires it --
+				if not rcConfigMode and self.tagName ~= UNTAGGED
+						and not (rcSettings.categoryEnabled and rcSettings.categoryEnabled[self.tagName]) then
+					EnableRailMacro(self)
+				end
 				return
 			end
 			PlaySound(SOUNDKIT.U_CHAT_SCROLL_BUTTON)
@@ -708,12 +731,10 @@ local function GetOrCreateRailButton(i)
 		b.macroCheck.Text:Hide()
 		b.macroCheck:SetScript("OnClick", function(self)
 			local cat = b.tagName
-			local enabled = self:GetChecked() and true or false
-			rcSettings.categoryEnabled[cat] = enabled
-			if enabled then
-				RefreshCategoryPool(cat)
-				SelectRandomCosplayToy(cat)
+			if self:GetChecked() then
+				EnableRailMacro(b)
 			else
+				rcSettings.categoryEnabled[cat] = false
 				DeleteCategoryMacro(cat)
 				-- SelectRandomCosplayToy syncs the row's middle-click
 				-- attributes itself when enabling; disabling skips that
@@ -843,15 +864,15 @@ function RebuildTagRail()
 	end
 end
 
--- Keeps a rail row's middle-click attributes lined up with its set's
--- current macro toy -- called whenever that could have changed: the row
--- was just (re)assigned to this set (RebuildTagRail), a new toy was just
--- drawn for it (SelectRandomCosplayToy), or its macro was just switched
--- off (the macroCheck handler above). No-ops quietly if the set has no
--- rail row right now (hidden, or config mode hiding custom sets) --
--- global, not local, so it's callable from all three regardless of
--- definition order in this file (see the comment where rcCatCurrentToy is
--- declared, up by the rail buttons) --
+-- Keeps a rail row's middle-click/Shift+Left-click attributes lined up
+-- with its set's current macro toy -- called whenever that could have
+-- changed: the row was just (re)assigned to this set (RebuildTagRail), a
+-- new toy was just drawn for it (SelectRandomCosplayToy), or its macro was
+-- just switched off (the macroCheck handler above). No-ops quietly if the
+-- set has no rail row right now (hidden, or config mode hiding custom
+-- sets) -- global, not local, so it's callable from all three regardless
+-- of definition order in this file (see the comment where rcCatCurrentToy
+-- is declared, up by the rail buttons) --
 function SyncRailMacroButton(cat)
 	local railBtn = rcRailButtonByTag[cat]
 	if not railBtn then return end
@@ -859,9 +880,11 @@ function SyncRailMacroButton(cat)
 	local cur = enabled and rcCatCurrentToy[cat]
 	if cur then
 		railBtn:SetAttribute("type3", "toy")
+		railBtn:SetAttribute("shift-type1", "toy")
 		railBtn:SetAttribute("toy", cur.id)
 	else
 		railBtn:SetAttribute("type3", nil)
+		railBtn:SetAttribute("shift-type1", nil)
 		railBtn:SetAttribute("toy", nil)
 	end
 end
