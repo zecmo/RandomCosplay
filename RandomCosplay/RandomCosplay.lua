@@ -166,6 +166,29 @@ local function ValidateDefaultSetGroups()
 end
 ValidateDefaultSetGroups()
 
+-- Any RC_DEFAULT_TAGS entry not covered by DEFAULT_SET_GROUPS. Normally none
+-- (ValidateDefaultSetGroups warns at load if the shipped catalog and the
+-- curated grouping table drift apart) -- but a set added at runtime via
+-- config mode's "+ New Set" always starts here, since it can't know which
+-- group it belongs in. Surfaced in the Sets/Inherit popups as its own
+-- section, positioned like Custom Sets, instead of being invisible until a
+-- dev manually slots it into DEFAULT_SET_GROUPS and ships it --
+local function GetUngroupedDefaultTags()
+	local grouped = {}
+	for _, group in ipairs(DEFAULT_SET_GROUPS) do
+		for _, tag in ipairs(group.tags) do
+			grouped[tag] = true
+		end
+	end
+	local ungrouped = {}
+	for _, tag in ipairs(RC_DEFAULT_TAGS) do
+		if not grouped[tag] then
+			table.insert(ungrouped, tag)
+		end
+	end
+	return ungrouped
+end
+
 -- The rail's shipped entries: All (empty filter), then the shipped tags
 -- from RC_DEFAULT_TAGS, then Untagged (complement filter). Custom tags
 -- follow at runtime.
@@ -835,9 +858,12 @@ rcSetsButton:SetScript("OnClick", function(self)
 				function() ToggleSetVisibility(tag) end)
 			AttachSetInfoTooltip(checkbox, tag)
 		end
-		-- "New Set" leads the list --
-		rootDescription:CreateButton("+ New Set", function()
-			StaticPopup_Show("RANDOMCOSPLAY_NEW_TAG")
+		-- "New Set" leads the list. In config mode this drafts a new SHIPPED
+		-- set (see AddDefaultTag) instead of a custom one -- custom sets are
+		-- hidden from config mode entirely, so creating one here would just
+		-- vanish from view --
+		rootDescription:CreateButton(rcConfigMode and "+ New Default Set" or "+ New Set", function()
+			StaticPopup_Show("RANDOMCOSPLAY_NEW_TAG", nil, nil, rcConfigMode and {isDefaultTag = true} or nil)
 		end)
 		rootDescription:CreateDivider()
 		-- The three pseudo/filter views, ungrouped -- All and Any are
@@ -863,6 +889,18 @@ rcSetsButton:SetScript("OnClick", function(self)
 			local groupMenu = rootDescription:CreateButton(group.header)
 			for _, tag in ipairs(group.tags) do
 				AddEntry(groupMenu, tag)
+			end
+		end
+		-- Shipped sets not yet slotted into a DEFAULT_SET_GROUPS group --
+		-- in practice, only a set just drafted via "+ New Default Set" this
+		-- session (see AddDefaultTag). Flat, positioned like Custom Sets,
+		-- until a dev files it into a real group and ships it --
+		local ungroupedDefaults = GetUngroupedDefaultTags()
+		if #ungroupedDefaults > 0 then
+			rootDescription:CreateDivider()
+			rootDescription:CreateTitle("New Sets")
+			for _, tag in ipairs(ungroupedDefaults) do
+				AddEntry(rootDescription, tag)
 			end
 		end
 	end)
@@ -1097,6 +1135,23 @@ local function AddCustomTag(name, applyToToyID)
 	end
 end
 
+-- Config mode's counterpart to AddCustomTag: "+ New Set" while curating
+-- defaults should draft a new SHIPPED set, not a custom one -- custom sets
+-- are deliberately excluded from the defaults export and hidden from config
+-- mode entirely (see the rail's rendering), so a custom tag created here
+-- would be created, then immediately invisible. This appends straight to the
+-- live RC_DEFAULT_TAGS -- not a SavedVariable, so the draft only lasts the
+-- session, same as any other in-memory edit -- until it's promoted for real
+-- by hand-editing RC_DEFAULT_TAGS/DEFAULT_SET_GROUPS and shipping the
+-- Export Defaults output. Marked reserved immediately so nothing else can
+-- collide with the name while it's still a draft --
+local function AddDefaultTag(name)
+	table.insert(RC_DEFAULT_TAGS, name)
+	RESERVED_TAG_NAMES[name:lower()] = true
+	RebuildTagRail()
+	SelectToyCategory(name)
+end
+
 local function RenameCustomTag(oldName, newName)
 	for i, t in ipairs(rcSettings.customTags) do
 		if t == oldName then
@@ -1184,6 +1239,18 @@ local function GetDialogEditBox(dialog)
 	return dialog.GetEditBox and dialog:GetEditBox() or dialog.editBox
 end
 
+-- Shared by both "+ New Set" flows -- data.isDefaultTag routes to
+-- AddDefaultTag (config mode, drafting a shipped set) instead of
+-- AddCustomTag (normal mode, or config mode's per-toy tag menu isn't
+-- reachable here anyway since it lists RC_DEFAULT_TAGS directly) --
+local function AddNewTagFromDialog(name, data)
+	if data and data.isDefaultTag then
+		AddDefaultTag(name)
+	else
+		AddCustomTag(name, data and data.toyID)
+	end
+end
+
 StaticPopupDialogs["RANDOMCOSPLAY_NEW_TAG"] = {
 	text = "Name the new set:",
 	button1 = ACCEPT,
@@ -1193,14 +1260,14 @@ StaticPopupDialogs["RANDOMCOSPLAY_NEW_TAG"] = {
 	OnAccept = function(dialog, data)
 		local name = ValidateNewTagName(GetDialogEditBox(dialog):GetText())
 		if name then
-			AddCustomTag(name, data and data.toyID)
+			AddNewTagFromDialog(name, data)
 		end
 	end,
 	EditBoxOnEnterPressed = function(editBox)
 		local dialog = editBox:GetParent()
 		local name = ValidateNewTagName(editBox:GetText())
 		if name then
-			AddCustomTag(name, dialog.data and dialog.data.toyID)
+			AddNewTagFromDialog(name, dialog.data)
 		end
 		dialog:Hide()
 	end,
@@ -1292,12 +1359,27 @@ function OpenRailTagMenu(railButton)
 		-- merges its toys (and their active/pool state) into this set --
 		local inheritMenu = rootDescription:CreateButton("Inherit")
 		inheritMenu:CreateButton("All", function() InheritSetInto(tag, "All") end)
+		inheritMenu:CreateDivider()
+		-- Same nesting the Sets menu uses (see rcSetsButton's OnClick): each
+		-- group is a genuine submenu, flying out under its own arrow, instead
+		-- of a flat title + indented rows dumped straight into Inherit --
 		for _, group in ipairs(DEFAULT_SET_GROUPS) do
-			inheritMenu:CreateTitle(group.header)
+			local groupMenu = inheritMenu:CreateButton(group.header)
 			for _, srcTag in ipairs(group.tags) do
-				local button = inheritMenu:CreateButton("   " .. srcTag, function() InheritSetInto(tag, srcTag) end)
+				local button = groupMenu:CreateButton(srcTag, function() InheritSetInto(tag, srcTag) end)
 				-- Name + description, anchored right of the row (see
 				-- AttachSetInfoTooltip) --
+				AttachSetInfoTooltip(button, srcTag)
+			end
+		end
+		-- Shipped sets not yet slotted into a group (see GetUngroupedDefaultTags
+		-- and the matching section in the Sets menu) -- in practice, only a set
+		-- just drafted this session via config mode's "+ New Default Set" --
+		local ungroupedDefaults = GetUngroupedDefaultTags()
+		if #ungroupedDefaults > 0 then
+			inheritMenu:CreateDivider()
+			for _, srcTag in ipairs(ungroupedDefaults) do
+				local button = inheritMenu:CreateButton(srcTag, function() InheritSetInto(tag, srcTag) end)
 				AttachSetInfoTooltip(button, srcTag)
 			end
 		end
