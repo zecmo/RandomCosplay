@@ -11,5 +11,8 @@
 ## X-Localizations: enUS, enGB
 ## X-CompatibleLocales: enUS, enGB
 
+RandomCosplayConfig.lua
 RandomCosplayDefaults.lua
-RandomCosplay.lua
+RandomCosplayToys.lua
+RandomCosplayMacros.lua
+RandomCosplayUI.lua
