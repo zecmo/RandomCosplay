@@ -7,10 +7,13 @@
 --
 -- Generated with the "Export Defaults" button (Toys tab, config mode):
 -- copy/paste its RC_DEFAULT_TOY_LISTS output over the table below, then
--- /reload to pick it up. The export appends any custom tags on the
--- exporting (dev) account, which is how a tag gets promoted to shipped:
--- curate it as a custom tag in config mode, export, paste the toy lists
--- here, and add the tag's name (plus a description) to RandomCosplay.lua.
+-- /reload to pick it up. Only tags already in RC_DEFAULT_TAGS are
+-- exported -- custom sets are excluded and stay local to each account.
+-- To promote a custom set to shipped: add its exact name to
+-- RC_DEFAULT_TAGS (plus a description) in RandomCosplay.lua and /reload
+-- -- its existing toy memberships carry over automatically, since
+-- they're stored by tag name either way -- then re-run Export Defaults
+-- and paste the result here.
 -- Tags beyond the original six categories are tag-only for now -- no
 -- macro or Cosplays row until the Sets phase decouples those.
 --

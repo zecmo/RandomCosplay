@@ -143,7 +143,7 @@ RC_DEFAULT_TAGS = {
 	"Placed",
 	"Hats",
 	"Fall",
-	"Noisy",=
+	"Noisy",
 	"Firework",
 	"Seat",
 	"Dummy",
