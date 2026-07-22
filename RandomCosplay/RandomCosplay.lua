@@ -55,6 +55,22 @@ local CATEGORY_DESCRIPTIONS = {
 	Mail = "Mailboxes - Portable mail access",
 	Maps = "Flight Paths - Unlock FPs more easily",
 	Placed = "Ground - Toys that take a second click to place on the ground",
+
+	-- Placeholder blurbs for the newest batch of shipped tags -- edit freely --
+	Hats = "Headgear - Hats and helms worn on your head",
+	Fall = "Featherfall - Slows or negates fall damage",
+	Noisy = "Sound Effects - Toys that play a sound or tune",
+	Firework = "Fireworks - Pyrotechnic shows and sparklers",
+	Seat = "Seating - Chairs, cushions, and places to sit",
+	Dummy = "Target Dummy - Punching bags and practice dummies",
+	Clone = "Duplication - Toys that copy you or something else",
+	Critter = "Critters - Summon or slay a non-combat companion",
+	Remote = "Remote Control - Drive a vehicle from the sidelines",
+	Mount = "Mount-Themed - Target your mount and see!",
+	Snacks = "Snacks - Food and drink spreads",
+	Brew = "Brewfest - Kegs, mugs, and Brewfest revelry",
+	React = "Reactions - Toys that trigger a scripted response",
+	Rings = "Rings - Jewelry worn on the hand",
 }
 
 -- Short tags shown on each toy cell for categories it's already in --
@@ -125,6 +141,20 @@ RC_DEFAULT_TAGS = {
 	"Mail",
 	"Maps",
 	"Placed",
+	"Hats",
+	"Fall",
+	"Noisy",=
+	"Firework",
+	"Seat",
+	"Dummy",
+	"Clone",
+	"Critter",
+	"Remote",
+	"Mount",
+	"Snacks",
+	"Brew",
+	"React",
+	"Rings",
 }
 
 -- Grouping/order for the shipped sets as they appear in the two popups
@@ -137,11 +167,13 @@ RC_DEFAULT_TAGS = {
 -- -- ValidateDefaultSetGroups (right after this table) warns on load if
 -- one's missing, duplicated, or misspelled --
 local DEFAULT_SET_GROUPS = {
-	{header = "Cosplay", tags = {"Full", "Fight", "Flair", "Fragile", "Props", "Placed"}},
-	{header = "Needs Target", tags = {"Friends", "Pets", "Corpse"}},
+	{header = "Cosplay", tags = {"Full", "Fight", "Flair", "Fragile", "Hats", "Rings"}},
+	{header = "Cheers", tags = {"Firework", "Noisy", "Summon","Clone", "React"}},
+	{header = "Stuff", tags = {"Props", "Placed", "Brew", "Snacks", "Seat", "Remote"}},
+	{header = "Needs Target", tags = {"Friends", "Pets", "Critter", "Mount", "Dummy","Corpse"}},
+	{header = "Travel", tags = {"Hearth", "Ports", "Rafts", "Fall"}},
 	{header = "Professions", tags = {"Lures", "Eng", "Fires"}},
-	{header = "Travel", tags = {"Hearth", "Ports", "Rafts" }},
-	{header = "Special", tags = {"Mail", "Summon", "Incap", "Zone", "Maps", "Banner" }},
+	{header = "Special", tags = {"Mail", "Incap", "Zone", "Maps", "Banner"}},	
 }
 
 local function ValidateDefaultSetGroups()
